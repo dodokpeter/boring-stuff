@@ -1,9 +1,11 @@
 #! python3
 # One-time setup for the "Boring" File Explorer right-click submenu:
 #   - on files: move-to (share/output), daterename, plus negative, mp4to3,
-#     splitfiles, email-extract and daterename --exif, which only appear on
-#     their relevant extensions - see FILE_ONLY_ITEMS_BY_EXTENSION below
-#   - on folders: move-to (share/output), makezip, daterename (both modes)
+#     splitfiles (.mp4, .pdf), email-extract and daterename --exif, which
+#     only appear on their relevant extensions - see
+#     FILE_ONLY_ITEMS_BY_EXTENSION below
+#   - on folders: move-to (share/output), makezip, joinfiles, daterename
+#     (both modes)
 # Registered under HKCU (not HKLM/HKCR machine-wide), so no admin
 # elevation is needed. Uses the same "B"-lettered icon as the taskbar
 # shortcut (core/icon.py) - generated fresh (or regenerated) on every run.
@@ -62,11 +64,13 @@ DATE_RENAME_EXIF_ITEM = ("DateRenameExif", "Rename with photo date (EXIF)", "run
 # Every file gets the move items plus "Rename with date".
 FILE_ITEMS = MOVE_ITEMS + [DATE_RENAME_ITEM]
 
-# Folders get the move items plus makezip and both daterename modes - a
-# separate list, since "*" (files) must not get makezip, and the EXIF
-# item on files is limited to EXIF_EXTENSIONS.
+# Folders get the move items plus makezip, joinfiles and both daterename
+# modes - a separate list, since "*" (files) must not get makezip or
+# joinfiles (it joins a folder's files), and the EXIF item on files is
+# limited to EXIF_EXTENSIONS.
 DIRECTORY_ITEMS = MOVE_ITEMS + [
     ("MakeZip", "Make a zip version", "run_makezip.bat"),
+    ("Joinfiles", "Join files (joinfiles)", "run_joinfiles.bat"),
     DATE_RENAME_ITEM,
     DATE_RENAME_EXIF_ITEM,
 ]
@@ -79,7 +83,7 @@ DIRECTORY_ITEMS = MOVE_ITEMS + [
 def build_file_only_items():
     groups = [
         ([".mp4"], ("Mp4to3", "Extract mp3 (mp4to3)", "run_mp4to3.bat")),
-        ([".mp4"], ("Splitfiles", "Split into parts (splitfiles)", "run_splitfiles.bat")),
+        ([".mp4", ".pdf"], ("Splitfiles", "Split into parts (splitfiles)", "run_splitfiles.bat")),
         ([".msg"], ("EmailExtract", "Extract email (email-extract)", "run_email_extract_file.bat")),
         (NEGATIVE_EXTENSIONS, ("Negative", "Invert to negative", "run_negative.bat")),
         (EXIF_EXTENSIONS, DATE_RENAME_EXIF_ITEM),

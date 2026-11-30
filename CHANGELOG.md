@@ -23,6 +23,16 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- PDF support in `splitfiles` and `joinfiles` (via the new `pypdf`
+  dependency - run `uv sync`). `splitfiles <file.pdf>` splits by page count
+  (`-p N`, otherwise prompted, default configurable via
+  `splitfiles.pdf_pages_per_part`, 10), folding a remainder under 1/6 of a
+  part into the last one, into the same `<name> - parts\` folder as video.
+  `joinfiles <folder>` now joins either `.m4a` or `.pdf` files
+  (`joined.pdf`), and refuses a folder that mixes both. In the File
+  Explorer menu: "Split into parts" on `.pdf` files, and new "Join files
+  (joinfiles)" on folders - re-run `setup_explorer_menu.py` to pick them
+  up. See issue #74.
 - `daterename <file|folder>` prefixes files with their date and keeps the
   original name (`IMG_4821.jpg` -> `2026-09-26_14-05-33_IMG_4821.jpg`).
   The date is the modification time by default, the creation time with
