@@ -1,8 +1,8 @@
 #! python3
 # One-time setup for the "Boring" File Explorer right-click submenu:
 #   - on files: move-to (share/output), daterename, plus negative, mp4to3,
-#     splitfiles (.mp4, .pdf), email-extract and daterename --exif, which
-#     only appear on their relevant extensions - see
+#     splitfiles (.mp4, .pdf), email-extract, summarizator (documents) and
+#     daterename --exif, which only appear on their relevant extensions - see
 #     FILE_ONLY_ITEMS_BY_EXTENSION below
 #   - on folders: move-to (share/output), makezip, joinfiles, daterename
 #     (both modes)
@@ -47,6 +47,9 @@ SUBMENU_LABEL = "Boring"
 # carry EXIF capture dates (see issue #75).
 EXIF_EXTENSIONS = [".jpg", ".jpeg", ".heic", ".tif", ".tiff"]
 
+# Document types "summarizator" can read (its EXTRACTORS - see issue #80).
+SUMMARIZE_EXTENSIONS = [".txt", ".md", ".pdf", ".docx", ".msg", ".eml", ".html", ".htm", ".rtf"]
+
 # Extensions "negative" shows up on - a reasonable common set, not
 # exhaustive of everything Pillow can actually open (see issue #58).
 NEGATIVE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".bmp", ".gif"]
@@ -85,6 +88,7 @@ def build_file_only_items():
         ([".mp4"], ("Mp4to3", "Extract mp3 (mp4to3)", "run_mp4to3.bat")),
         ([".mp4", ".pdf"], ("Splitfiles", "Split into parts (splitfiles)", "run_splitfiles.bat")),
         ([".msg"], ("EmailExtract", "Extract email (email-extract)", "run_email_extract_file.bat")),
+        (SUMMARIZE_EXTENSIONS, ("Summarizator", "Summarize (summarizator)", "run_summarizator.bat")),
         (NEGATIVE_EXTENSIONS, ("Negative", "Invert to negative", "run_negative.bat")),
         (EXIF_EXTENSIONS, DATE_RENAME_EXIF_ITEM),
     ]
