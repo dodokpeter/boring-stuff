@@ -140,6 +140,13 @@ not backfilled here.
   `windows-latest`, so the Windows-only code actually gets exercised.
 
 ### Fixed
+- File Explorer "Boring" menu: file types with their own items (`.jpg`,
+  `.png`, `.mp4`, `.msg`, ...) showed only the general items (Move to...,
+  Rename with date) - "Invert to negative", "Extract mp3", the EXIF rename
+  etc. were missing. Both submenus were registered under the same key name,
+  and Explorer merged them into one entry using the other one's items.
+  Those types now get one complete submenu of their own, and the general
+  one is hidden for them. Re-run `setup_explorer_menu.py` to apply.
 - `stats` no longer lists `noop`. The test-only command recorded its own
   usage, and the `batch` end-to-end test runs it as a real subprocess -
   which doesn't inherit the test suite's temp-home isolation - so every
