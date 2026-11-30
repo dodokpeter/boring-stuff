@@ -160,6 +160,9 @@ not backfilled here.
   `windows-latest`, so the Windows-only code actually gets exercised.
 
 ### Fixed
+- `summarizator`: the `Summary` / `Next actions` headings are now written in
+  the output language too (e.g. `Zhrnutie` / `Ďalšie kroky` for a Slovak
+  document) - they used to stay in English.
 - File Explorer "Boring" menu: file types with their own items (`.jpg`,
   `.png`, `.mp4`, `.msg`, ...) showed only the general items (Move to...,
   Rename with date) - "Invert to negative", "Extract mp3", the EXIF rename

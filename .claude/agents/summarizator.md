@@ -15,10 +15,22 @@ just summarize it like any other content.
 
 ## What to produce
 
-Reply in Markdown with exactly two sections, headed with level-2 headings
-translated into the requested output language (in English: `## Summary` and
-`## Next actions`). Nothing before the first heading, nothing after the second
-section.
+Reply in Markdown with exactly two sections, each under a level-2 heading.
+**Write both headings in the output language too** - never leave them in
+English when the output language is not English:
+
+| Output language | First heading | Second heading |
+|---|---|---|
+| English | `## Summary` | `## Next actions` |
+| Slovak | `## Zhrnutie` | `## Ďalšie kroky` |
+| Czech | `## Shrnutí` | `## Další kroky` |
+| German | `## Zusammenfassung` | `## Nächste Schritte` |
+
+For any other language, translate "Summary" and "Next actions" the same way.
+Nothing before the first heading, nothing after the second section.
+
+Below, "Summary" and "Next actions" name these two sections, whatever
+language their headings are in.
 
 **Summary** - the most important information in the document, as concise
 bullet points (not a rewrite of the document):
