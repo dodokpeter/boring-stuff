@@ -23,6 +23,16 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `summarizator <file>` summarizes a text document (`.txt`, `.md`, `.pdf`,
+  `.docx`, `.msg`, `.eml`, `.html`, `.htm`, `.rtf`) and suggests next
+  actions via the new `summarizator` Claude Code agent
+  (`.claude/agents/summarizator.md`), called through the installed `claude`
+  CLI in headless mode with no tools. Prints the result and saves it as
+  `<name> - summary.md`; long documents are split and combined
+  automatically, capped by `summarizator.maxParts`. Output language via
+  `summarizator.language`. New dependencies `python-docx` and `striprtf` -
+  run `uv sync`. Also "Summarize (summarizator)" in the File Explorer menu
+  on those types - re-run `setup_explorer_menu.py`. See issue #80.
 - PDF support in `splitfiles` and `joinfiles` (via the new `pypdf`
   dependency - run `uv sync`). `splitfiles <file.pdf>` splits by page count
   (`-p N`, otherwise prompted, default configurable via

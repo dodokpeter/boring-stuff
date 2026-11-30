@@ -44,8 +44,9 @@ part programmatically.
 ## Add Boring Stuff to the File Explorer right-click menu
 
 A "Boring" submenu, on files: `move-to` (share/output), `daterename` plus
-`negative`, `mp4to3`, `splitfiles` (`.mp4`, `.pdf`), `email-extract` and
-`daterename --exif` (the last 5 only appear on their relevant file types);
+`negative`, `mp4to3`, `splitfiles` (`.mp4`, `.pdf`), `email-extract`,
+`summarizator` (documents) and `daterename --exif` (the last 6 only appear
+on their relevant file types);
 on folders: `move-to` (share/output), `makezip`, `joinfiles` and
 `daterename` (both modes).
 Registered under `HKCU` (not `HKLM`/`HKCR`), so no admin elevation is
@@ -199,6 +200,47 @@ above).
 Run command:
 
     stats
+
+#### Summarizator
+Summarize a text document and suggest next actions, via a dedicated Claude
+agent (`.claude/agents/summarizator.md`) - the most important information
+as bullet points, plus a checklist of follow-ups.
+
+Run command:
+
+    summarizator <file>
+
+Supported types: `.txt`, `.md`, `.pdf`, `.docx`, `.msg`, `.eml`, `.html`,
+`.htm`, `.rtf`. For e-mails the agent gets `From`/`To`/`Cc`/`Date`/`Subject`
+plus the body (attachments are ignored); for HTML only the visible text.
+Old binary `.doc` and scanned PDFs without a text layer are not supported.
+
+The result is printed and saved beside the original as
+`<name> - summary.md` (an existing one is never overwritten - a `(1)`,
+`(2)`, ... suffix is added). The original document is never modified.
+
+**Needs the Claude Code CLI** (`claude`) installed and signed in - it runs
+`claude -p --agent summarizator` in headless mode with your own login (no
+API key), with all tools disabled so the document can't make it do
+anything but summarize. **Privacy:** the document's text is sent to
+Anthropic - fine for personal files, think before running it on
+confidential work documents.
+
+A long document is split automatically (PDFs between pages, other types
+between paragraphs/headings): each part is summarized, then the part
+summaries are combined, and the saved summary says how many parts it took.
+A document that would need more than `summarizator.maxParts` parts is
+refused before anything is sent.
+
+Also in the File Explorer right-click menu as "Summarize (summarizator)" on
+the supported types.
+
+Optional configuration (in `~/.boring-stuff/BoringStuff.yml`) - a missing
+key just uses the default, without prompting:
+
+    summarizator:
+      language: document   # default: the document's own language; or e.g. slovak
+      maxParts: 50         # default: 50
 
 ### cases/git
 

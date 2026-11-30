@@ -315,3 +315,38 @@ def test_register_all_puts_joinfiles_on_folders_but_not_on_files():
     assert read_named_value(item, "MUIVerb") == "Join files (joinfiles)"
     assert read_default_value(f"{item}\\command") == f'"{setup_explorer_menu.MENU_DIR / "run_joinfiles.bat"}" "%1"'
     assert not key_exists("Software\\Classes\\*\\shell\\BoringTest\\shell\\Joinfiles")
+
+
+def test_summarize_item_matches_the_types_summarizator_can_read():
+    from cases.devs import summarizator
+
+    assert sorted(setup_explorer_menu.SUMMARIZE_EXTENSIONS) == sorted(summarizator.EXTRACTORS)
+
+
+def test_register_all_puts_summarize_on_document_types_only():
+    setup_explorer_menu.register_all()
+
+    def summarize_item(extension):
+        key = setup_explorer_menu.system_file_association_key(extension)
+        return f"Software\\Classes\\{key}\\shell\\BoringTestByType\\shell\\Summarizator"
+
+    for extension in setup_explorer_menu.SUMMARIZE_EXTENSIONS:
+        assert read_named_value(summarize_item(extension), "MUIVerb") == "Summarize (summarizator)"
+    for extension in (".jpg", ".mp4"):
+        assert not key_exists(summarize_item(extension))
+    assert not key_exists("Software\\Classes\\*\\shell\\BoringTest\\shell\\Summarizator")
+    assert not key_exists("Software\\Classes\\Directory\\shell\\BoringTest\\shell\\Summarizator")
+
+
+def test_msg_has_summarize_alongside_extract_email():
+    names = [name for name, _label, _bat in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION[".msg"]]
+    assert names == ["EmailExtract", "Summarizator"]
+
+
+def test_uninstall_removes_the_summarize_item():
+    setup_explorer_menu.register_all()
+
+    setup_explorer_menu.uninstall()
+
+    key = setup_explorer_menu.system_file_association_key(".txt")
+    assert not key_exists(f"Software\\Classes\\{key}\\shell\\BoringTestByType")
