@@ -23,6 +23,10 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `summarizator` summarizes the parts of a long document up to 4 at a time
+  instead of one after another (a 247-page book: ~4 min -> ~2 min), and shows
+  clearer progress: reading, document size, each part's time, total time.
+  See issue #87.
 - `summarizator <file>` summarizes a text document (`.txt`, `.md`, `.pdf`,
   `.docx`, `.msg`, `.eml`, `.html`, `.htm`, `.rtf`) and suggests next
   actions via the new `summarizator` Claude Code agent
@@ -160,6 +164,9 @@ not backfilled here.
   `windows-latest`, so the Windows-only code actually gets exercised.
 
 ### Fixed
+- `summarizator`: an English book was summarized in Slovak. With the
+  default `summarizator.language: document`, a short first call now detects
+  the document's language and requests it explicitly. See issue #87.
 - `summarizator`: the `Summary` / `Next actions` headings are now written in
   the output language too (e.g. `Zhrnutie` / `Ďalšie kroky` for a Slovak
   document) - they used to stay in English.
