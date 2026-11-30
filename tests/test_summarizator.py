@@ -527,3 +527,10 @@ def test_safety_cap_message_says_where_to_raise_it(tmp_path, monkeypatch, claude
 
     assert "Raise summarizator.maxParts in" in str(exc_info.value)
     assert "BoringStuff.yml" in str(exc_info.value)
+
+
+def test_agent_translates_the_section_headings():
+    text = (summarizator.REPO_ROOT / ".claude" / "agents" / "summarizator.md").read_text(encoding="utf-8")
+
+    assert "## Zhrnutie" in text and "## Ďalšie kroky" in text
+    assert "never leave them in" in text
