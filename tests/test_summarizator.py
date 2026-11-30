@@ -2,7 +2,10 @@
 # `claude` call goes through a fake subprocess.run that records what it was
 # given and replies with a canned summary.
 
+import re
 import subprocess
+import threading
+import time
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -13,31 +16,44 @@ from cases.devs import summarizator
 from core import stats
 from core.configuration import user_conf
 
+DETECTION_PREFIX = "Language detection only"
 REPLY = "## Summary\n- a fact\n\n## Next actions\n- [ ] do it"
 
 
 class FakeClaude:
-    """Stands in for subprocess.run when the command is `claude`."""
+    """Stands in for subprocess.run when the command is `claude`. Long
+    documents call it from several threads at once, so a reply is chosen
+    from the prompt (`responder`), not from the order of the calls."""
 
-    def __init__(self, replies=None, returncode=0, stdout=None):
+    def __init__(self, responder=None, returncode=0, stdout=None):
         self.calls = []
-        self.replies = list(replies or [])
+        self.lock = threading.Lock()
+        self.responder = responder
         self.returncode = returncode
         self.stdout = stdout
+        self.detected_language = "English"
 
     def __call__(self, cmd, **kwargs):
-        self.calls.append({"cmd": cmd, **kwargs})
+        with self.lock:
+            self.calls.append({"cmd": cmd, **kwargs})
+        if self.stdout is None and kwargs["input"].startswith(DETECTION_PREFIX):
+            return subprocess.CompletedProcess(cmd, 0, stdout=self.detected_language, stderr="")
         if self.stdout is not None:
-            out = self.stdout
-        elif self.replies:
-            out = self.replies.pop(0)
+            out, code = self.stdout, self.returncode
+        elif self.responder is not None:
+            out, code = self.responder(kwargs["input"])
         else:
-            out = REPLY
-        return subprocess.CompletedProcess(cmd, self.returncode, stdout=out, stderr="")
+            out, code = REPLY, self.returncode
+        return subprocess.CompletedProcess(cmd, code, stdout=out, stderr="")
 
     @property
     def prompts(self):
-        return [call["input"] for call in self.calls]
+        """The summarizing prompts - without the language-detection call."""
+        return [call["input"] for call in self.calls if not call["input"].startswith(DETECTION_PREFIX)]
+
+    @property
+    def detection_calls(self):
+        return [call for call in self.calls if call["input"].startswith(DETECTION_PREFIX)]
 
 
 @pytest.fixture
@@ -286,7 +302,7 @@ def test_settings_invalid_max_parts_warns_and_uses_default(bad, capsys):
 
 
 def test_language_instruction():
-    assert summarizator.language_instruction("document") == "the same language as the document"
+    assert summarizator.language_instruction("document").startswith("the same language as the document")
     assert summarizator.language_instruction("Slovak") == "Slovak"
 
 
@@ -329,8 +345,9 @@ def test_claude_is_called_headless_with_the_agent_no_tools_repo_root_and_stdin(t
 
     summarizator.summarize_file(path)
 
-    assert len(claude.calls) == 1
-    call = claude.calls[0]
+    assert len(claude.detection_calls) == 1
+    assert len(claude.calls) == 2
+    call = claude.calls[1]
     assert call["cmd"] == [
         "C:\\fake\\claude.exe",
         "-p",
@@ -345,7 +362,8 @@ def test_claude_is_called_headless_with_the_agent_no_tools_repo_root_and_stdin(t
     assert (Path(call["cwd"]) / ".claude" / "agents" / "summarizator.md").is_file()
     assert "Document: notes.txt" in call["input"]
     assert "<document>\nJana sends the budget by Friday.\n</document>" in call["input"]
-    assert "the same language as the document" in call["input"]
+    assert "Output language: English" in call["input"]  # detected, then passed explicitly
+    assert "Reminder - output language: English." in call["input"]
 
 
 def test_configured_language_is_passed_to_the_agent(tmp_path, claude):
@@ -356,6 +374,7 @@ def test_configured_language_is_passed_to_the_agent(tmp_path, claude):
     summarizator.summarize_file(path)
 
     assert "Output language: slovak" in claude.prompts[0]
+    assert claude.detection_calls == []  # a configured language is used as-is
 
 
 def test_agent_definition_has_no_tools():
@@ -487,24 +506,118 @@ def test_empty_claude_reply_is_a_failure(tmp_path, monkeypatch, capsys):
 
 def test_long_pdf_is_split_by_page_summarized_per_part_and_combined(tmp_path, monkeypatch, claude, capsys):
     monkeypatch.setattr(summarizator, "PART_CHAR_LIMIT", 30)
-    claude.replies = ["S1", "S2", "S3", "COMBINED"]
+    claude.responder = part_responder()
     path = make_pdf(tmp_path / "Report.pdf", ["Page one has text", "Page two has text", "Page three text"])
 
     summary, saved = summarizator.summarize_file(path)
 
-    assert len(claude.calls) == 4
-    assert "part 1 of 3" in claude.prompts[0] and "<document>\nPage one has text\n</document>" in claude.prompts[0]
-    assert "part 2 of 3" in claude.prompts[1] and "Page two has text" in claude.prompts[1]
-    assert "part 3 of 3" in claude.prompts[2]
-    combine = claude.prompts[3]
+    assert len(claude.prompts) == 4
+    part_prompts = {part_number(p): p for p in claude.prompts[:3]}
+    assert sorted(part_prompts) == [1, 2, 3]
+    assert "<document>\nPage one has text\n</document>" in part_prompts[1]
+    assert "Page two has text" in part_prompts[2]
+    assert "Page three text" in part_prompts[3]
+    combine = claude.prompts[3]  # always last - only after every part is done
     assert "Combine mode" in combine
     assert '<part number="1">\nS1\n</part>' in combine and '<part number="3">\nS3\n</part>' in combine
     assert "Page one has text" not in combine  # part summaries, not the raw text
     assert summary == "COMBINED\n\n_Summarized in 3 parts._"
     assert saved.read_text(encoding="utf-8") == summary + "\n"
     out = capsys.readouterr().out
-    assert "Report.pdf - long document, split into 3 parts" in out
-    assert "Part 1/3 ..." in out and "Part 3/3 ..." in out and "Combining ..." in out
+    assert "Reading Report.pdf ..." in out
+    assert "3 pages, 49 characters" in out
+    assert "Report.pdf - long document, split into 3 parts, summarizing up to 3 at a time" in out
+    for n in (1, 2, 3):
+        assert re.search(rf"Part {n}/3 done \(\d+ s\)", out)
+    assert "Combining ..." in out and re.search(r"Combined \(\d+ s\)", out)
+    assert re.search(r"Total time: \d+ s", out)
+
+
+PART_PATTERN = re.compile(r"part (\d+) of (\d+)")
+
+
+def part_number(prompt):
+    match = PART_PATTERN.search(prompt)
+    return int(match.group(1)) if match else None
+
+
+def part_responder(delays=None, fail_part=None):
+    """Reply "S<n>" to part n (after an optional per-part delay) and
+    "COMBINED" to the combine call; part `fail_part` fails instead."""
+
+    def respond(prompt):
+        number = part_number(prompt)
+        if number is None:
+            return "COMBINED", 0
+        time.sleep((delays or {}).get(number, 0))
+        if number == fail_part:
+            return "boom", 1
+        return f"S{number}", 0
+
+    return respond
+
+
+def test_parts_run_in_parallel_and_combine_in_part_order(tmp_path, monkeypatch, claude):
+    monkeypatch.setattr(summarizator, "PART_CHAR_LIMIT", 30)
+    # Part 1 is slowest, so the parts finish out of order (3, 2, 1).
+    claude.responder = part_responder(delays={1: 0.6, 2: 0.3, 3: 0.0})
+    path = make_pdf(tmp_path / "Report.pdf", ["Page one has text", "Page two has text", "Page three text"])
+
+    started = time.monotonic()
+    summarizator.summarize_file(path)
+    took = time.monotonic() - started
+
+    assert took < 0.6 + 0.3  # sequential would take at least 0.9 s
+    combine = claude.prompts[-1]
+    assert combine.index("S1") < combine.index("S2") < combine.index("S3")
+
+
+def test_at_most_parallel_parts_calls_run_at_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(summarizator, "PART_CHAR_LIMIT", 20)
+    monkeypatch.setattr(summarizator, "PARALLEL_PARTS", 2)
+    monkeypatch.setattr(summarizator.shutil, "which", lambda name: "claude")
+    running, peak, lock = [0], [0], threading.Lock()
+
+    def counting_run(cmd, **kwargs):
+        with lock:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        time.sleep(0.05)
+        with lock:
+            running[0] -= 1
+        return subprocess.CompletedProcess(cmd, 0, stdout="S", stderr="")
+
+    monkeypatch.setattr(summarizator.subprocess, "run", counting_run)
+    path = make_pdf(tmp_path / "Report.pdf", [f"Page number {n} text" for n in range(6)])
+
+    summarizator.summarize_file(path)
+
+    assert peak[0] == 2
+
+
+def test_a_failing_part_fails_the_whole_run_without_combining(tmp_path, monkeypatch, claude, capsys):
+    monkeypatch.setattr(summarizator, "PART_CHAR_LIMIT", 30)
+    claude.responder = part_responder(fail_part=2)
+    path = make_pdf(tmp_path / "Report.pdf", ["Page one has text", "Page two has text", "Page three text"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        summarizator.main([str(path)])
+
+    assert exc_info.value.code != 0
+    assert "The Claude call failed: boom" in capsys.readouterr().out
+    assert not any("Combine mode" in p for p in claude.prompts)
+    assert not list(tmp_path.glob("* - summary*.md"))
+
+
+def test_single_part_document_reports_its_time(tmp_path, claude, capsys):
+    path = tmp_path / "a.txt"
+    path.write_text("Short note.", encoding="utf-8")
+
+    summarizator.summarize_file(path)
+
+    out = capsys.readouterr().out
+    assert "1 text blocks, 11 characters" in out
+    assert "Summarizing ..." in out and re.search(r"Done \(\d+ s\)", out)
 
 
 def test_safety_cap_refuses_without_calling_claude(tmp_path, monkeypatch, claude, capsys):
@@ -534,3 +647,27 @@ def test_agent_translates_the_section_headings():
 
     assert "## Zhrnutie" in text and "## Ďalšie kroky" in text
     assert "never leave them in" in text
+
+
+def test_detected_language_is_used_for_every_part_and_the_combine(tmp_path, monkeypatch, claude, capsys):
+    monkeypatch.setattr(summarizator, "PART_CHAR_LIMIT", 30)
+    claude.detected_language = "slovak."
+    claude.responder = part_responder()
+    path = make_pdf(tmp_path / "Report.pdf", ["Page one has text", "Page two has text", "Page three text"])
+
+    summarizator.summarize_file(path)
+
+    assert len(claude.detection_calls) == 1
+    assert "Page one has text" in claude.detection_calls[0]["input"]
+    assert all("Output language: Slovak" in p for p in claude.prompts)
+    assert "Language: Slovak" in capsys.readouterr().out
+
+
+def test_implausible_detection_reply_falls_back_to_the_document_instruction(tmp_path, claude):
+    claude.detected_language = "!!!"
+    path = tmp_path / "a.txt"
+    path.write_text("Hello.", encoding="utf-8")
+
+    summarizator.summarize_file(path)
+
+    assert "Output language: the same language as the document" in claude.prompts[0]

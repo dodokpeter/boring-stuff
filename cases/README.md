@@ -227,10 +227,17 @@ Anthropic - fine for personal files, think before running it on
 confidential work documents.
 
 A long document is split automatically (PDFs between pages, other types
-between paragraphs/headings): each part is summarized, then the part
-summaries are combined, and the saved summary says how many parts it took.
-A document that would need more than `summarizator.maxParts` parts is
-refused before anything is sent.
+between paragraphs/headings): the parts are summarized up to 4 at a time,
+then the part summaries are combined, and the saved summary says how many
+parts it took. The console shows the progress - reading, the document's
+size, each finished part with its time, and the total time (a 247-page book
+takes about 2 minutes). A document that would need more than
+`summarizator.maxParts` parts is refused before anything is sent.
+
+With the default language setting, a short first call detects the
+document's language (printed as `Language: ...`), and that language is then
+requested explicitly - asking for "the document's own language" alone was
+not reliable on long documents.
 
 Also in the File Explorer right-click menu as "Summarize (summarizator)" on
 the supported types.

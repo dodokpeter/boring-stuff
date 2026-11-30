@@ -41,6 +41,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from email import policy
 from html.parser import HTMLParser
 from pathlib import Path
@@ -58,6 +60,10 @@ DEFAULT_MAX_PARTS = 50
 # Characters of document text per Claude call - roughly 25k tokens, well
 # inside the context window, leaving room for the instructions and reply.
 PART_CHAR_LIMIT = 100_000
+
+# How many part summaries run at the same time for a long document - each
+# is a separate `claude -p` process (see issue #87).
+PARALLEL_PARTS = 4
 
 SUMMARY_SUFFIX = " - summary.md"
 
@@ -92,7 +98,7 @@ def load_settings():
 
 def language_instruction(language):
     if language.lower() == DEFAULT_LANGUAGE:
-        return "the same language as the document"
+        return "the same language as the document (the language the text inside <document> is written in)"
     return language
 
 
@@ -388,7 +394,14 @@ def document_prompt(file_name, language, text, part=None, total=None):
             f"Part mode: this is part {part} of {total} of a larger document - a fragment, "
             "not the whole thing. Summarize this part and the actions it implies."
         )
-    return "\n".join(lines) + f"\n\n<document>\n{text}\n</document>\n"
+    return "\n".join(lines) + f"\n\n<document>\n{text}\n</document>\n" + language_reminder(language)
+
+
+def language_reminder(language):
+    """Repeated after the document: with a long document the instruction at
+    the top gets lost, and a real 100k-character English book came back
+    summarized in Slovak until this was added (see issue #87)."""
+    return f"\nReminder - output language: {language_instruction(language)}.\n"
 
 
 def combine_prompt(file_name, language, part_summaries):
@@ -400,23 +413,78 @@ def combine_prompt(file_name, language, part_summaries):
         f"Output language: {language_instruction(language)}\n"
         f"Combine mode: the document was summarized in {len(part_summaries)} parts. Merge the part "
         "summaries below into one Summary / Next actions result for the whole document.\n\n"
-        f"<document>\n{blocks}\n</document>\n"
+        f"<document>\n{blocks}\n</document>\n" + language_reminder(language)
     )
+
+
+LANGUAGE_SAMPLE_CHARS = 3000
+LANGUAGE_NAME = re.compile(r"[A-Za-z]+")
+
+
+def detect_language(executable, text):
+    """The document's language as an English name (e.g. "English"), from a
+    short sample - or None if the reply isn't a plausible language name.
+
+    Asked separately because "the same language as the document" was not
+    reliable: a real English book came back summarized in Slovak, while an
+    explicit "English" was always honoured (see issue #87)."""
+    sample = text[:LANGUAGE_SAMPLE_CHARS]
+    reply = run_claude(
+        executable,
+        "Language detection only - do not summarize. In which natural language is the text inside "
+        "<document> written? Answer with just its English name, one word (e.g. English, Slovak).\n\n"
+        f"<document>\n{sample}\n</document>\n",
+    )
+    match = LANGUAGE_NAME.search(reply)
+    if match is None or len(match.group(0)) > 20:
+        return None
+    return match.group(0).capitalize()
+
+
+def elapsed(start):
+    return f"{time.monotonic() - start:.0f} s"
 
 
 def summarize_parts(executable, file_name, language, parts):
     """Summarize `parts` (the output of split_into_parts()): one call for a
-    single part, otherwise one call per part plus a combining call."""
+    single part, otherwise one call per part - up to PARALLEL_PARTS at a
+    time, since parts are independent - plus a combining call that gets
+    the part summaries in part order (see issue #87)."""
     if len(parts) == 1:
-        return run_claude(executable, document_prompt(file_name, language, parts[0]))
+        print("Summarizing ...")
+        start = time.monotonic()
+        summary = run_claude(executable, document_prompt(file_name, language, parts[0]))
+        print(f"Done ({elapsed(start)})")
+        return summary
 
-    print(f"{file_name} - long document, split into {len(parts)} parts")
-    summaries = []
-    for number, text in enumerate(parts, start=1):
-        print(f"Part {number}/{len(parts)} ...")
-        summaries.append(run_claude(executable, document_prompt(file_name, language, text, number, len(parts))))
+    total = len(parts)
+    workers = min(PARALLEL_PARTS, total)
+    print(f"{file_name} - long document, split into {total} parts, summarizing up to {workers} at a time")
+
+    def summarize_part(number, text):
+        start = time.monotonic()
+        summary = run_claude(executable, document_prompt(file_name, language, text, number, total))
+        return summary, elapsed(start)
+
+    summaries = [None] * total
+    executor = ThreadPoolExecutor(max_workers=workers)
+    try:
+        futures = {executor.submit(summarize_part, n, text): n for n, text in enumerate(parts, start=1)}
+        for future in as_completed(futures):
+            number = futures[future]
+            summary, took = future.result()  # re-raises a failed part's error
+            summaries[number - 1] = summary
+            print(f"Part {number}/{total} done ({took})")
+    finally:
+        # On a failure, don't start the parts still waiting; the ones
+        # already running are left to finish.
+        executor.shutdown(wait=True, cancel_futures=True)
+
     print("Combining ...")
-    return run_claude(executable, combine_prompt(file_name, language, summaries))
+    start = time.monotonic()
+    combined = run_claude(executable, combine_prompt(file_name, language, summaries))
+    print(f"Combined ({elapsed(start)})")
+    return combined
 
 
 # --- command -----------------------------------------------------------------
@@ -433,7 +501,11 @@ def summarize_file(path):
     if not path.is_file():
         raise SummarizatorError(f"'{path}' is not a file.")
 
+    start = time.monotonic()
+    print(f"Reading {path.name} ...")
     units = extract_units(path)
+    block_name = "pages" if path.suffix.lower() == ".pdf" else "text blocks"
+    print(f"{len(units)} {block_name}, {sum(map(len, units)):,} characters ({elapsed(start)})")
     if not units:
         raise SummarizatorError(
             f"{path.name} has no extractable text (a scanned PDF without a text layer, or an empty file?)."
@@ -448,12 +520,18 @@ def summarize_file(path):
         )
 
     executable = find_claude()
+    if language.lower() == DEFAULT_LANGUAGE:
+        detected = detect_language(executable, parts[0])
+        if detected:
+            print(f"Language: {detected}")
+            language = detected
     summary = summarize_parts(executable, path.name, language, parts)
     if len(parts) > 1:
         summary += f"\n\n_Summarized in {len(parts)} parts._"
 
     target = summary_path_for(path)
     target.write_text(summary + "\n", encoding="utf-8")
+    print(f"Total time: {elapsed(start)}")
     return summary, target
 
 
