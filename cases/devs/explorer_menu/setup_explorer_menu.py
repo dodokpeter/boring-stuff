@@ -94,17 +94,38 @@ def build_file_only_items():
 FILE_ONLY_ITEMS_BY_EXTENSION = build_file_only_items()
 
 
-def register_boring_submenu(class_key_path, items):
-    """Create HKCU\\Software\\Classes\\<class_key_path>\\shell\\<SUBMENU_NAME>
-    as a cascading submenu containing `items` - a list of
-    (subkey_name, label, bat_filename) - each pointing at its .bat
-    wrapper. MUIVerb + an empty SubCommands value is the standard registry
-    mechanism for a cascading (as opposed to single-click) shell verb."""
-    submenu_key_path = f"Software\\Classes\\{class_key_path}\\shell\\{SUBMENU_NAME}"
+def typed_submenu_name():
+    """Verb key for the per-extension submenu. It must differ from
+    SUBMENU_NAME: when "*" and SystemFileAssociations\\<ext> both have a
+    "Boring" key, Explorer merges them into a single menu entry that takes
+    its label from one key and its items from the other - so a .jpg showed
+    only the "*" items, never "Invert to negative" (confirmed for real)."""
+    return f"{SUBMENU_NAME}ByType"
+
+
+def applies_to_all_except(extensions):
+    """AQS filter for a verb's AppliesTo value - hides the "*" submenu on
+    extensions that get their own (complete) per-extension submenu, so
+    those files show exactly one "Boring" entry."""
+    clauses = " OR ".join(f"System.FileExtension:={extension}" for extension in extensions)
+    return f"NOT ({clauses})"
+
+
+def register_boring_submenu(class_key_path, items, verb_name=None, applies_to=None):
+    """Create HKCU\\Software\\Classes\\<class_key_path>\\shell\\<verb_name>
+    (default SUBMENU_NAME) as a cascading submenu labelled SUBMENU_LABEL,
+    containing `items` - a list of (subkey_name, label, bat_filename) -
+    each pointing at its .bat wrapper. MUIVerb + an empty SubCommands value
+    is the standard registry mechanism for a cascading (as opposed to
+    single-click) shell verb. `applies_to` sets an optional AppliesTo
+    filter on it."""
+    submenu_key_path = f"Software\\Classes\\{class_key_path}\\shell\\{verb_name or SUBMENU_NAME}"
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, submenu_key_path) as submenu_key:
         winreg.SetValueEx(submenu_key, "MUIVerb", 0, winreg.REG_SZ, SUBMENU_LABEL)
         winreg.SetValueEx(submenu_key, "SubCommands", 0, winreg.REG_SZ, "")
         winreg.SetValueEx(submenu_key, "Icon", 0, winreg.REG_SZ, str(ICON_PATH))
+        if applies_to:
+            winreg.SetValueEx(submenu_key, "AppliesTo", 0, winreg.REG_SZ, applies_to)
 
     for subkey_name, label, bat_filename in items:
         item_key_path = f"{submenu_key_path}\\shell\\{subkey_name}"
@@ -124,10 +145,18 @@ def system_file_association_key(extension):
 
 def register_all():
     generate_icon(ICON_PATH)
-    register_boring_submenu("*", FILE_ITEMS)
+    # Start clean, so keys from an older layout (e.g. the colliding
+    # per-extension "Boring" key - see typed_submenu_name()) or from
+    # since-removed items don't linger after a re-run.
+    remove_registrations()
+    register_boring_submenu("*", FILE_ITEMS, applies_to=applies_to_all_except(FILE_ONLY_ITEMS_BY_EXTENSION))
     register_boring_submenu("Directory", DIRECTORY_ITEMS)
     for extension, items in FILE_ONLY_ITEMS_BY_EXTENSION.items():
-        register_boring_submenu(system_file_association_key(extension), items)
+        # The "*" submenu is hidden on these extensions, so this one
+        # carries the general file items too.
+        register_boring_submenu(
+            system_file_association_key(extension), FILE_ITEMS + items, verb_name=typed_submenu_name()
+        )
 
 
 def delete_key_tree(root, path):
@@ -147,15 +176,22 @@ def delete_key_tree(root, path):
         pass
 
 
-def uninstall():
+def remove_registrations():
     delete_key_tree(winreg.HKEY_CURRENT_USER, f"Software\\Classes\\*\\shell\\{SUBMENU_NAME}")
     delete_key_tree(winreg.HKEY_CURRENT_USER, f"Software\\Classes\\Directory\\shell\\{SUBMENU_NAME}")
     for extension in FILE_ONLY_ITEMS_BY_EXTENSION:
         key = system_file_association_key(extension)
+        delete_key_tree(winreg.HKEY_CURRENT_USER, f"Software\\Classes\\{key}\\shell\\{typed_submenu_name()}")
+        # The per-extension submenu used to share the "*" key name - see
+        # typed_submenu_name().
         delete_key_tree(winreg.HKEY_CURRENT_USER, f"Software\\Classes\\{key}\\shell\\{SUBMENU_NAME}")
         # Clean up a menu registered under the old, pre-#67-fix location
         # too, for anyone who ran this script before the fix.
         delete_key_tree(winreg.HKEY_CURRENT_USER, f"Software\\Classes\\{extension}\\shell\\{SUBMENU_NAME}")
+
+
+def uninstall():
+    remove_registrations()
     print(f"Removed the '{SUBMENU_LABEL}' Explorer context menu.")
 
 

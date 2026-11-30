@@ -31,6 +31,14 @@ def read_named_value(path, name):
         return value
 
 
+def key_exists_value(path, name):
+    try:
+        read_named_value(path, name)
+        return True
+    except FileNotFoundError:
+        return False
+
+
 def key_exists(path):
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path):
@@ -101,7 +109,7 @@ def test_register_all_covers_star_directory_and_every_extension():
     assert key_exists("Software\\Classes\\Directory\\shell\\BoringTest")
     for extension in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION:
         key = setup_explorer_menu.system_file_association_key(extension)
-        assert key_exists(f"Software\\Classes\\{key}\\shell\\BoringTest")
+        assert key_exists(f"Software\\Classes\\{key}\\shell\\BoringTestByType")
 
 
 def test_register_all_puts_both_move_items_on_files_and_folders():
@@ -131,7 +139,7 @@ def test_register_all_puts_makezip_on_folders_but_not_on_files():
 def test_register_all_puts_both_mp4to3_and_splitfiles_on_mp4():
     setup_explorer_menu.register_all()
 
-    base = "Software\\Classes\\SystemFileAssociations\\.mp4\\shell\\BoringTest\\shell"
+    base = "Software\\Classes\\SystemFileAssociations\\.mp4\\shell\\BoringTestByType\\shell"
     assert key_exists(f"{base}\\Mp4to3")
     assert key_exists(f"{base}\\Splitfiles")
 
@@ -158,10 +166,10 @@ def test_register_all_puts_the_exif_rename_on_folders_and_exif_images_only():
     assert not key_exists("Software\\Classes\\*\\shell\\BoringTest\\shell\\DateRenameExif")
     for extension in setup_explorer_menu.EXIF_EXTENSIONS:
         key = setup_explorer_menu.system_file_association_key(extension)
-        assert key_exists(f"Software\\Classes\\{key}\\shell\\BoringTest\\shell\\DateRenameExif")
+        assert key_exists(f"Software\\Classes\\{key}\\shell\\BoringTestByType\\shell\\DateRenameExif")
     for extension in (".png", ".mp4", ".msg"):
         key = setup_explorer_menu.system_file_association_key(extension)
-        assert not key_exists(f"Software\\Classes\\{key}\\shell\\BoringTest\\shell\\DateRenameExif")
+        assert not key_exists(f"Software\\Classes\\{key}\\shell\\BoringTestByType\\shell\\DateRenameExif")
 
 
 def test_jpg_keeps_negative_alongside_the_exif_rename():
@@ -175,6 +183,53 @@ def test_every_menu_bat_file_exists():
         items += extension_items
     for _name, _label, bat in items:
         assert (setup_explorer_menu.MENU_DIR / bat).is_file(), bat
+
+
+def test_per_extension_submenu_never_shares_the_star_key_name():
+    # Explorer merges same-named verbs from "*" and SystemFileAssociations
+    # into one entry (label from one, items from the other), which hid
+    # "Invert to negative" on .jpg - confirmed for real.
+    setup_explorer_menu.register_all()
+
+    for extension in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION:
+        key = setup_explorer_menu.system_file_association_key(extension)
+        assert not key_exists(f"Software\\Classes\\{key}\\shell\\BoringTest")
+
+
+def test_star_submenu_is_hidden_on_extensions_with_their_own_submenu():
+    setup_explorer_menu.register_all()
+
+    applies_to = read_named_value("Software\\Classes\\*\\shell\\BoringTest", "AppliesTo")
+    assert applies_to.startswith("NOT (")
+    for extension in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION:
+        assert f"System.FileExtension:={extension}" in applies_to
+    assert not key_exists_value("Software\\Classes\\Directory\\shell\\BoringTest", "AppliesTo")
+
+
+def test_per_extension_submenu_also_carries_the_general_file_items():
+    setup_explorer_menu.register_all()
+
+    base = "Software\\Classes\\SystemFileAssociations\\.jpg\\shell\\BoringTestByType"
+    assert read_named_value(base, "MUIVerb") == setup_explorer_menu.SUBMENU_LABEL
+    for name in ("MoveToShare", "MoveToOutput", "DateRename", "Negative", "DateRenameExif"):
+        assert key_exists(f"{base}\\shell\\{name}")
+
+
+def test_register_all_removes_the_old_colliding_per_extension_key():
+    setup_explorer_menu.register_boring_submenu(
+        "SystemFileAssociations\\.jpg", [("Negative", "Invert to negative", "run_negative.bat")]
+    )
+
+    setup_explorer_menu.register_all()
+
+    assert not key_exists("Software\\Classes\\SystemFileAssociations\\.jpg\\shell\\BoringTest")
+
+
+def test_applies_to_all_except():
+    assert (
+        setup_explorer_menu.applies_to_all_except([".jpg", ".mp4"])
+        == "NOT (System.FileExtension:=.jpg OR System.FileExtension:=.mp4)"
+    )
 
 
 def test_register_all_registers_under_system_file_associations_not_the_bare_extension():
@@ -197,6 +252,7 @@ def test_uninstall_removes_everything_register_all_created():
     for extension in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION:
         key = setup_explorer_menu.system_file_association_key(extension)
         assert not key_exists(f"Software\\Classes\\{key}\\shell\\BoringTest")
+        assert not key_exists(f"Software\\Classes\\{key}\\shell\\BoringTestByType")
 
 
 def test_uninstall_also_removes_a_menu_registered_at_the_old_location():
