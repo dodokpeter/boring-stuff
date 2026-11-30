@@ -141,6 +141,42 @@ def test_register_all_puts_both_mp4to3_and_splitfiles_on_mp4():
     assert not key_exists(f"{base}\\Splitfiles")
 
 
+def test_register_all_puts_rename_with_date_on_files_and_folders():
+    setup_explorer_menu.register_all()
+
+    for class_key in ("*", "Directory"):
+        item = f"Software\\Classes\\{class_key}\\shell\\BoringTest\\shell\\DateRename"
+        assert read_named_value(item, "MUIVerb") == "Rename with date"
+        command = read_default_value(f"{item}\\command")
+        assert command == f'"{setup_explorer_menu.MENU_DIR / "run_daterename.bat"}" "%1"'
+
+
+def test_register_all_puts_the_exif_rename_on_folders_and_exif_images_only():
+    setup_explorer_menu.register_all()
+
+    assert key_exists("Software\\Classes\\Directory\\shell\\BoringTest\\shell\\DateRenameExif")
+    assert not key_exists("Software\\Classes\\*\\shell\\BoringTest\\shell\\DateRenameExif")
+    for extension in setup_explorer_menu.EXIF_EXTENSIONS:
+        key = setup_explorer_menu.system_file_association_key(extension)
+        assert key_exists(f"Software\\Classes\\{key}\\shell\\BoringTest\\shell\\DateRenameExif")
+    for extension in (".png", ".mp4", ".msg"):
+        key = setup_explorer_menu.system_file_association_key(extension)
+        assert not key_exists(f"Software\\Classes\\{key}\\shell\\BoringTest\\shell\\DateRenameExif")
+
+
+def test_jpg_keeps_negative_alongside_the_exif_rename():
+    names = [name for name, _label, _bat in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION[".jpg"]]
+    assert names == ["Negative", "DateRenameExif"]
+
+
+def test_every_menu_bat_file_exists():
+    items = setup_explorer_menu.FILE_ITEMS + setup_explorer_menu.DIRECTORY_ITEMS
+    for extension_items in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION.values():
+        items += extension_items
+    for _name, _label, bat in items:
+        assert (setup_explorer_menu.MENU_DIR / bat).is_file(), bat
+
+
 def test_register_all_registers_under_system_file_associations_not_the_bare_extension():
     # A verb registered directly under "<ext>\shell" is never actually
     # merged into Explorer's context menu once the extension has its own

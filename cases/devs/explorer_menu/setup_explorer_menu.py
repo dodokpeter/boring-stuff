@@ -1,9 +1,9 @@
 #! python3
 # One-time setup for the "Boring" File Explorer right-click submenu:
-#   - on files: move-to (share/output), negative, mp4to3, splitfiles,
-#     email-extract (the last 4 only appear on their relevant extensions -
-#     see FILE_ONLY_ITEMS_BY_EXTENSION below)
-#   - on folders: move-to (share/output), makezip
+#   - on files: move-to (share/output), daterename, plus negative, mp4to3,
+#     splitfiles, email-extract and daterename --exif, which only appear on
+#     their relevant extensions - see FILE_ONLY_ITEMS_BY_EXTENSION below
+#   - on folders: move-to (share/output), makezip, daterename (both modes)
 # Registered under HKCU (not HKLM/HKCR machine-wide), so no admin
 # elevation is needed. Uses the same "B"-lettered icon as the taskbar
 # shortcut (core/icon.py) - generated fresh (or regenerated) on every run.
@@ -41,6 +41,10 @@ ICON_PATH = Path.home() / ".boring-stuff" / "boring.ico"
 SUBMENU_NAME = "Boring"
 SUBMENU_LABEL = "Boring"
 
+# Image extensions "daterename --exif" shows up on - the formats that
+# carry EXIF capture dates (see issue #75).
+EXIF_EXTENSIONS = [".jpg", ".jpeg", ".heic", ".tif", ".tiff"]
+
 # Extensions "negative" shows up on - a reasonable common set, not
 # exhaustive of everything Pillow can actually open (see issue #58).
 NEGATIVE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".bmp", ".gif"]
@@ -52,20 +56,42 @@ MOVE_ITEMS = [
     ("MoveToOutput", "Move to output", "run_move_to_output.bat"),
 ]
 
-# Folders get the move items plus makezip - a separate list rather than
-# appending to MOVE_ITEMS, since "*" (files) must not get makezip.
-DIRECTORY_ITEMS = MOVE_ITEMS + [("MakeZip", "Make a zip version", "run_makezip.bat")]
+DATE_RENAME_ITEM = ("DateRename", "Rename with date", "run_daterename.bat")
+DATE_RENAME_EXIF_ITEM = ("DateRenameExif", "Rename with photo date (EXIF)", "run_daterename_exif.bat")
+
+# Every file gets the move items plus "Rename with date".
+FILE_ITEMS = MOVE_ITEMS + [DATE_RENAME_ITEM]
+
+# Folders get the move items plus makezip and both daterename modes - a
+# separate list, since "*" (files) must not get makezip, and the EXIF
+# item on files is limited to EXIF_EXTENSIONS.
+DIRECTORY_ITEMS = MOVE_ITEMS + [
+    ("MakeZip", "Make a zip version", "run_makezip.bat"),
+    DATE_RENAME_ITEM,
+    DATE_RENAME_EXIF_ITEM,
+]
+
 
 # extension -> list of (subkey_name, label, bat_filename) - file-only
 # items, scoped to where they're actually useful.
-FILE_ONLY_ITEMS_BY_EXTENSION = {
-    ".mp4": [
-        ("Mp4to3", "Extract mp3 (mp4to3)", "run_mp4to3.bat"),
-        ("Splitfiles", "Split into parts (splitfiles)", "run_splitfiles.bat"),
-    ],
-    ".msg": [("EmailExtract", "Extract email (email-extract)", "run_email_extract_file.bat")],
-    **{ext: [("Negative", "Invert to negative", "run_negative.bat")] for ext in NEGATIVE_EXTENSIONS},
-}
+# An extension can appear in more than one group (.jpg gets both
+# negative and the EXIF rename), so the lists are merged, not overwritten.
+def build_file_only_items():
+    groups = [
+        ([".mp4"], ("Mp4to3", "Extract mp3 (mp4to3)", "run_mp4to3.bat")),
+        ([".mp4"], ("Splitfiles", "Split into parts (splitfiles)", "run_splitfiles.bat")),
+        ([".msg"], ("EmailExtract", "Extract email (email-extract)", "run_email_extract_file.bat")),
+        (NEGATIVE_EXTENSIONS, ("Negative", "Invert to negative", "run_negative.bat")),
+        (EXIF_EXTENSIONS, DATE_RENAME_EXIF_ITEM),
+    ]
+    items = {}
+    for extensions, item in groups:
+        for extension in extensions:
+            items.setdefault(extension, []).append(item)
+    return items
+
+
+FILE_ONLY_ITEMS_BY_EXTENSION = build_file_only_items()
 
 
 def register_boring_submenu(class_key_path, items):
@@ -98,7 +124,7 @@ def system_file_association_key(extension):
 
 def register_all():
     generate_icon(ICON_PATH)
-    register_boring_submenu("*", MOVE_ITEMS)
+    register_boring_submenu("*", FILE_ITEMS)
     register_boring_submenu("Directory", DIRECTORY_ITEMS)
     for extension, items in FILE_ONLY_ITEMS_BY_EXTENSION.items():
         register_boring_submenu(system_file_association_key(extension), items)

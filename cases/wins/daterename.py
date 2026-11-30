@@ -1,0 +1,174 @@
+#! python3
+# daterename - prefix files with their date, keeping the original name:
+#   IMG_4821.jpg  ->  2026-09-26_14-05-33_IMG_4821.jpg
+#
+# daterename <file|folder>             date = file modification time (default)
+# daterename --created <file|folder>   date = file creation time
+# daterename --exif <file|folder>      date = EXIF DateTimeOriginal (photos);
+#                                       files without it fall back to the
+#                                       modification time and are counted
+#                                       in the summary
+# daterename --dry-run ...             print "old -> new", rename nothing
+#
+# On a folder, every file directly in it is renamed (not recursively).
+# Modification time is the default because Windows resets a file's
+# creation time when it's copied - a photo downloaded from a phone gets
+# the download date as its creation time.
+#
+# Idempotent: a file whose name already starts with a date prefix is
+# skipped, so running it twice never double-prefixes. A name that's
+# already taken gets a "(1)", "(2)", ... suffix (same as clipsave/move-to)
+# - nothing is ever overwritten. The prefix format is an optional
+# preference, daterename.format in BoringStuff.yml. See issue #75.
+
+import argparse
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from core.configuration.user_conf import load_config
+from core.files import unique_path
+from core.stats import record_usage
+
+DEFAULT_FORMAT = "%Y-%m-%d_%H-%M-%S"
+
+# Windows Explorer housekeeping files - renaming them would break the
+# folder's view settings / thumbnail cache.
+SKIPPED_NAMES = {"desktop.ini", "thumbs.db"}
+
+EXIF_IFD = 0x8769
+EXIF_DATETIME_ORIGINAL = 36867
+EXIF_DATE_FORMAT = "%Y:%m:%d %H:%M:%S"
+
+SOURCE_MODIFIED = "modified"
+SOURCE_CREATED = "created"
+SOURCE_EXIF = "exif"
+
+
+def load_format():
+    """daterename.format is an optional preference - a missing key just
+    falls back to DEFAULT_FORMAT instead of being prompted for."""
+    config = load_config(None)
+    return (config.get("daterename") or {}).get("format", DEFAULT_FORMAT)
+
+
+def has_date_prefix(name, date_format):
+    """True if `name` already starts with "<date in date_format>_"."""
+    length = len(datetime(2000, 1, 1).strftime(date_format))
+    if name[length : length + 1] != "_":
+        return False
+    try:
+        datetime.strptime(name[:length], date_format)
+    except ValueError:
+        return False
+    return True
+
+
+def modified_time(path):
+    return datetime.fromtimestamp(path.stat().st_mtime)
+
+
+def created_time(path):
+    stat = path.stat()
+    # st_birthtime is the real creation time (Windows, macOS, newer
+    # Linux); st_ctime is the creation time on Windows anyway.
+    return datetime.fromtimestamp(getattr(stat, "st_birthtime", stat.st_ctime))
+
+
+def exif_time(path):
+    """The photo's EXIF DateTimeOriginal, or None if the file isn't an
+    image Pillow can read or has no such tag."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as image:
+            value = image.getexif().get_ifd(EXIF_IFD).get(EXIF_DATETIME_ORIGINAL)
+    except (OSError, ValueError):  # not an image Pillow can read (UnidentifiedImageError is an OSError)
+        return None
+    if not value:
+        return None
+    try:
+        return datetime.strptime(str(value).strip("\x00 "), EXIF_DATE_FORMAT)
+    except ValueError:
+        return None
+
+
+def date_for(path, source):
+    """Return (date, used_fallback) for `path` under the given source."""
+    if source == SOURCE_CREATED:
+        return created_time(path), False
+    if source == SOURCE_EXIF:
+        taken = exif_time(path)
+        if taken is not None:
+            return taken, False
+        return modified_time(path), True
+    return modified_time(path), False
+
+
+def files_to_rename(target):
+    if target.is_file():
+        return [target]
+    return sorted(
+        (p for p in target.iterdir() if p.is_file() and p.name.lower() not in SKIPPED_NAMES),
+        key=lambda p: p.name.lower(),
+    )
+
+
+def rename_files(files, source, date_format, dry_run=False):
+    """Rename `files` and return a summary dict with renamed / skipped /
+    failed / exif_fallback counts."""
+    summary = {"renamed": 0, "skipped": 0, "failed": 0, "exif_fallback": 0}
+    for path in files:
+        if has_date_prefix(path.name, date_format):
+            print(f"Skipped (already dated): {path.name}")
+            summary["skipped"] += 1
+            continue
+        try:
+            date, used_fallback = date_for(path, source)
+            target = unique_path(path.with_name(f"{date.strftime(date_format)}_{path.name}"))
+            if not dry_run:
+                path.rename(target)
+        except OSError as error:
+            print(f"Failed: {path.name} ({error})")
+            summary["failed"] += 1
+            continue
+        if used_fallback:
+            summary["exif_fallback"] += 1
+        print(f"{path.name} -> {target.name}")
+        summary["renamed"] += 1
+    return summary
+
+
+def format_summary(summary, dry_run=False):
+    verb = "Would rename" if dry_run else "Renamed"
+    text = f"{verb} {summary['renamed']}, skipped {summary['skipped']}, failed {summary['failed']}."
+    if summary["exif_fallback"]:
+        noun = "file" if summary["exif_fallback"] == 1 else "files"
+        text += f"\n{summary['exif_fallback']} {noun} without EXIF, used file modification time."
+    return text
+
+
+def main(argv=None):
+    record_usage("daterename")
+    parser = argparse.ArgumentParser(description="Prefix files with their date, keeping the original name")
+    source_group = parser.add_mutually_exclusive_group()
+    source_group.add_argument("--created", action="store_true", help="use the file creation time")
+    source_group.add_argument("--exif", action="store_true", help="use the photo EXIF date (else modification time)")
+    parser.add_argument("--dry-run", action="store_true", help="print the new names without renaming anything")
+    parser.add_argument("path", nargs="+", help="a file, or a folder whose files to rename")
+    args = parser.parse_args(argv)
+
+    target = Path(" ".join(args.path)).resolve()
+    if not target.exists():
+        print(f"'{target}' does not exist.")
+        sys.exit(1)
+
+    source = SOURCE_CREATED if args.created else SOURCE_EXIF if args.exif else SOURCE_MODIFIED
+    summary = rename_files(files_to_rename(target), source, load_format(), dry_run=args.dry_run)
+    print(format_summary(summary, dry_run=args.dry_run))
+    if summary["failed"]:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
