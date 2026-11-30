@@ -43,9 +43,10 @@ part programmatically.
 
 ## Add Boring Stuff to the File Explorer right-click menu
 
-A "Boring" submenu, on files: `move-to` (share/output) plus `negative`,
-`mp4to3`, `splitfiles`, `email-extract` (the last 4 only appear on their
-relevant file types); on folders: `move-to` (share/output) plus `makezip`.
+A "Boring" submenu, on files: `move-to` (share/output), `daterename` plus
+`negative`, `mp4to3`, `splitfiles`, `email-extract` and `daterename --exif`
+(the last 5 only appear on their relevant file types); on folders:
+`move-to` (share/output), `makezip` and `daterename` (both modes).
 Registered under `HKCU` (not `HKLM`/`HKCR`), so no admin elevation is
 needed.
 
@@ -409,6 +410,39 @@ random-picture form:
 
     wallpaper:
       directory: C:\Pictures\Wallpapers
+
+#### Daterename
+Prefix files with their date, keeping the original name, so files from
+different sources sort chronologically:
+
+    IMG_4821.jpg  ->  2026-09-26_14-05-33_IMG_4821.jpg
+
+Run command:
+
+    daterename <file|folder>             date = file modification time (default)
+    daterename --created <file|folder>   date = file creation time
+    daterename --exif <file|folder>      date = when the photo was taken (EXIF)
+    daterename --dry-run ...             print "old -> new", rename nothing
+
+On a folder, every file directly in it is renamed (not recursively;
+`desktop.ini` / `Thumbs.db` are left alone). Modification time is the
+default because Windows resets the creation time when a file is copied.
+With `--exif`, files without an EXIF capture date (screenshots, PNGs,
+non-images, and HEIC - Pillow can't read it) fall back to the modification
+time; the summary says how many. `--created` and `--exif` can't be combined.
+
+Files already starting with a date prefix are skipped, so running it twice
+never double-prefixes. A taken name gets a `(1)`, `(2)`, ... suffix -
+nothing is overwritten. Exits non-zero if any rename failed.
+
+Also in the File Explorer right-click menu: "Rename with date" on every
+file and folder, "Rename with photo date (EXIF)" on folders and
+`.jpg`/`.jpeg`/`.heic`/`.tif`/`.tiff` files.
+
+Optional configuration (in `~/.boring-stuff/BoringStuff.yml`):
+
+    daterename:
+      format: "%Y-%m-%d_%H-%M-%S"
 
 #### Email-extract
 Process `.msg` email files: drag an email from Outlook (right-click has no

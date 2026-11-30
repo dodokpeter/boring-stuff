@@ -23,6 +23,16 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `daterename <file|folder>` prefixes files with their date and keeps the
+  original name (`IMG_4821.jpg` -> `2026-09-26_14-05-33_IMG_4821.jpg`).
+  The date is the modification time by default, the creation time with
+  `--created`, or the EXIF capture date with `--exif` (falling back to the
+  modification time, reported in the summary). On a folder it renames the
+  files directly in it. Already-dated files are skipped, nothing is
+  overwritten, and `--dry-run` previews. Also in the File Explorer
+  right-click menu as "Rename with date" (files and folders) and "Rename
+  with photo date (EXIF)" (folders and photo types) - re-run
+  `setup_explorer_menu.py` to pick them up. See issue #75.
 - `makezip [folder]` zips a folder (default: the current directory) and
   everything in it into `<parent>\<name>_yyyy_mm_dd___HH_mm_ss.zip`, beside
   the folder, with the folder as the archive's top-level entry. The folder

@@ -46,6 +46,7 @@ noop = "cases.devs.noop:main"
 joinfiles = "cases.webs.joinfiles:main"
 splitfiles = "cases.webs.splitfiles:main"
 makezip = "cases.wins.makezip:main"
+daterename = "cases.wins.daterename:main"
 
 [tool.setuptools.packages.find]
 include = ["cases*", "core*", "scripts*"]
