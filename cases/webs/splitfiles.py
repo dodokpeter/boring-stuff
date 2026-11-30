@@ -1,15 +1,22 @@
 #! python3
-# splitfiles - split a large file into ~N-minute parts, dispatching on file
-# type. The counterpart of joinfiles: it produces the pieces joinfiles can
-# put back together.
+# splitfiles - split a large file into parts, dispatching on file type.
+# The counterpart of joinfiles: it produces the pieces joinfiles can put
+# back together.
 #
-# splitfiles <file>          prompt for the part length, then split
-# splitfiles <file> -m 45    split into 45-minute parts, no prompt
+# splitfiles <file.mp4>          prompt for the part length in minutes
+# splitfiles <file.mp4> -m 45    split into 45-minute parts, no prompt
+# splitfiles <file.pdf>          prompt for the pages per part
+# splitfiles <file.pdf> -p 20    split into 20-page parts, no prompt
 #
-# Only .mp4 is registered for now (SPLITTERS below) - any other extension
+# .mp4 and .pdf are registered (SPLITTERS below) - any other extension
 # prints a clear "unsupported file type" message and exits non-zero.
-# Adding a new type later means adding one handler to SPLITTERS, not
+# Adding a new type later means adding one entry to SPLITTERS, not
 # reworking main().
+#
+# .pdf is split via pypdf (issue #74), with the same "no tiny trailing
+# part" idea as mp4: a remainder under 1/6 of the part size (the same
+# ratio as 5 of 30 minutes) is folded into the previous part, so a
+# 21-page PDF in 10-page parts becomes 10 + 11 pages, not 10 + 10 + 1.
 #
 # mp4 is split via ffmpeg's segment muxer with stream copy (-c copy) - no
 # re-encoding, so even a very large file splits in seconds with zero
@@ -34,28 +41,45 @@ from core.stats import record_usage
 
 DEFAULT_MINUTES = 30
 MIN_PART_MINUTES = 5
+DEFAULT_PDF_PAGES = 10
+
+
+def load_splitfiles_setting(key, default):
+    """splitfiles.* settings are optional preferences (like openwebs's
+    groups) - a missing key just falls back to `default` instead of being
+    prompted for and persisted."""
+    config = load_config(None)
+    return (config.get("splitfiles") or {}).get(key, default)
 
 
 def load_default_minutes():
-    """splitfiles.minutes is an optional preference (like openwebs's
-    groups) - a missing key just falls back to DEFAULT_MINUTES instead of
-    being prompted for and persisted."""
-    config = load_config(None)
-    return config.get("splitfiles", {}).get("minutes", DEFAULT_MINUTES)
+    return load_splitfiles_setting("minutes", DEFAULT_MINUTES)
+
+
+def load_default_pdf_pages():
+    return load_splitfiles_setting("pdf_pages_per_part", DEFAULT_PDF_PAGES)
+
+
+def prompt_for_positive_int(question, default, unit):
+    while True:
+        answer = input(f"{question} [{default}]: ").strip()
+        if not answer:
+            return default
+        try:
+            value = int(answer)
+        except ValueError:
+            value = 0
+        if value > 0:
+            return value
+        print(f"Enter a positive whole number of {unit}.")
 
 
 def prompt_for_minutes(default_minutes):
-    while True:
-        answer = input(f"Part length in minutes [{default_minutes}]: ").strip()
-        if not answer:
-            return default_minutes
-        try:
-            minutes = int(answer)
-        except ValueError:
-            minutes = 0
-        if minutes > 0:
-            return minutes
-        print("Enter a positive whole number of minutes.")
+    return prompt_for_positive_int("Part length in minutes", default_minutes, "minutes")
+
+
+def prompt_for_pdf_pages(default_pages):
+    return prompt_for_positive_int("Pages per part", default_pages, "pages")
 
 
 def format_duration(seconds):
@@ -96,13 +120,19 @@ def plan_parts(duration_seconds, minutes):
     the last is exactly `minutes` long; a remainder under MIN_PART_MINUTES
     is folded into the last part instead of becoming its own tiny file
     (see the module docstring)."""
-    length = minutes * 60
-    min_part = MIN_PART_MINUTES * 60
-    full_parts = int(duration_seconds // length)
+    return plan_sizes(duration_seconds, minutes * 60, MIN_PART_MINUTES * 60)
+
+
+def plan_sizes(total, length, min_part):
+    """Shared by plan_parts() (seconds) and plan_pdf_parts() (pages): the
+    size of every part, in order, or [] if `total` doesn't need
+    splitting. Every part but the last is `length`; a remainder under
+    `min_part` is folded into the last part."""
+    full_parts = int(total // length)
     if full_parts == 0:
         return []
 
-    remainder = duration_seconds - full_parts * length
+    remainder = total - full_parts * length
     if remainder >= min_part:
         parts = [length] * full_parts + [remainder]
     else:
@@ -157,14 +187,94 @@ def split_mp4(path, minutes):
     print(f"Wrote {len(parts)} parts into {output_dir}")
 
 
-SPLITTERS = {".mp4": split_mp4}
+def plan_pdf_parts(page_count, pages_per_part):
+    """Page count of every part, or [] if nothing needs splitting - a
+    remainder under 1/6 of a part is folded into the previous one (see the
+    module docstring)."""
+    return plan_sizes(page_count, pages_per_part, pages_per_part / 6)
+
+
+def read_pdf(path):
+    """Open `path` with pypdf, or exit with a message if it is
+    password-protected or not a readable PDF."""
+    from pypdf import PdfReader
+    from pypdf.errors import PdfReadError
+
+    try:
+        reader = PdfReader(str(path))
+        if reader.is_encrypted and not reader.decrypt(""):
+            print(f"{path.name} is password-protected - cannot split it.")
+            sys.exit(1)
+        return reader
+    except PdfReadError as error:
+        print(f"{path.name} is not a readable PDF ({error}).")
+        sys.exit(1)
+
+
+def split_pdf(path, pages_per_part):
+    from pypdf import PdfWriter
+
+    reader = read_pdf(path)
+    page_count = len(reader.pages)
+    parts = plan_pdf_parts(page_count, pages_per_part)
+
+    if not parts:
+        print(f"{path.name} - {page_count} pages - nothing to split.")
+        return
+
+    print(
+        f"{path.name} - {page_count} pages -> {len(parts)} parts of {pages_per_part} pages "
+        f"(last part {parts[-1]} pages)"
+    )
+
+    output_dir = path.parent / f"{path.stem} - parts"
+    output_dir.mkdir(exist_ok=True)
+    start = 0
+    for number, size in enumerate(parts, start=1):
+        writer = PdfWriter()
+        for page in reader.pages[start : start + size]:
+            writer.add_page(page)
+        with open(output_dir / f"{path.stem} - part {number:02d}{path.suffix}", "wb") as out:
+            writer.write(out)
+        start += size
+    print(f"Wrote {len(parts)} parts into {output_dir}")
+
+
+class Splitter:
+    """How one file type is split: the CLI option that sets the part size,
+    and how to prompt for it when the option is not given."""
+
+    def __init__(self, split, option, prompt, load_default):
+        self.split = split
+        self.option = option
+        self.prompt = prompt
+        self.load_default = load_default
+
+
+# Functions are looked up at call time (not bound here), so tests can
+# monkeypatch them at module level.
+SPLITTERS = {
+    ".mp4": Splitter(
+        lambda path, size: split_mp4(path, size),
+        "minutes",
+        lambda default: prompt_for_minutes(default),
+        lambda: load_default_minutes(),
+    ),
+    ".pdf": Splitter(
+        lambda path, size: split_pdf(path, size),
+        "pages",
+        lambda default: prompt_for_pdf_pages(default),
+        lambda: load_default_pdf_pages(),
+    ),
+}
 
 
 def main(argv=None):
     record_usage("splitfiles")
     parser = argparse.ArgumentParser(description="Split a large file into shorter parts, dispatching on file type")
     parser.add_argument("path", nargs="+", help="the file to split")
-    parser.add_argument("-m", "--minutes", type=int, help="part length in minutes - skips the prompt")
+    parser.add_argument("-m", "--minutes", type=int, help="video: part length in minutes - skips the prompt")
+    parser.add_argument("-p", "--pages", type=int, help="PDF: pages per part - skips the prompt")
     args = parser.parse_args(argv)
     path = Path(" ".join(args.path))
 
@@ -178,12 +288,19 @@ def main(argv=None):
         print(f"Unsupported file type '{path.suffix}' - splitfiles supports: {supported}")
         sys.exit(1)
 
-    if args.minutes is not None and args.minutes <= 0:
-        print("Minutes must be a positive whole number.")
+    for option in ("minutes", "pages"):
+        if option != splitter.option and getattr(args, option) is not None:
+            print(f"--{option} does not apply to {path.suffix.lower()} files - use --{splitter.option}.")
+            sys.exit(1)
+
+    size = getattr(args, splitter.option)
+    if size is not None and size <= 0:
+        print(f"{splitter.option.capitalize()} must be a positive whole number.")
         sys.exit(1)
 
-    minutes = args.minutes if args.minutes is not None else prompt_for_minutes(load_default_minutes())
-    splitter(path, minutes)
+    if size is None:
+        size = splitter.prompt(splitter.load_default())
+    splitter.split(path, size)
 
 
 if __name__ == "__main__":

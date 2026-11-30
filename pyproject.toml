@@ -19,6 +19,7 @@ dependencies = [
     "pywin32>=312; sys_platform == 'win32'",
     "xmltodict>=1.0.4",
     "extract-msg>=0.56.1",
+    "pypdf>=7.2.0",
 ]
 
 [project.scripts]

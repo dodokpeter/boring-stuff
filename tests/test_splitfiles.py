@@ -133,7 +133,7 @@ def test_extension_check_is_case_insensitive(tmp_path, monkeypatch):
     file_path.write_bytes(b"")
 
     calls = []
-    monkeypatch.setattr(splitfiles, "SPLITTERS", {".mp4": lambda path, minutes: calls.append((path, minutes))})
+    monkeypatch.setattr(splitfiles, "split_mp4", lambda path, minutes: calls.append((path, minutes)))
 
     splitfiles.main([str(file_path), "-m", "10"])
 
@@ -145,7 +145,7 @@ def test_minutes_flag_skips_the_prompt(tmp_path, monkeypatch):
     file_path.write_bytes(b"")
 
     calls = []
-    monkeypatch.setattr(splitfiles, "SPLITTERS", {".mp4": lambda path, minutes: calls.append((path, minutes))})
+    monkeypatch.setattr(splitfiles, "split_mp4", lambda path, minutes: calls.append((path, minutes)))
     monkeypatch.setattr(builtins, "input", lambda prompt="": (_ for _ in ()).throw(AssertionError("must not prompt")))
 
     splitfiles.main([str(file_path), "-m", "45"])
@@ -169,7 +169,7 @@ def test_no_minutes_flag_falls_back_to_prompt(tmp_path, monkeypatch):
     file_path.write_bytes(b"")
 
     calls = []
-    monkeypatch.setattr(splitfiles, "SPLITTERS", {".mp4": lambda path, minutes: calls.append((path, minutes))})
+    monkeypatch.setattr(splitfiles, "split_mp4", lambda path, minutes: calls.append((path, minutes)))
     monkeypatch.setattr(splitfiles, "load_default_minutes", lambda: 30)
     answer_with(monkeypatch, "")
 

@@ -44,9 +44,10 @@ part programmatically.
 ## Add Boring Stuff to the File Explorer right-click menu
 
 A "Boring" submenu, on files: `move-to` (share/output), `daterename` plus
-`negative`, `mp4to3`, `splitfiles`, `email-extract` and `daterename --exif`
-(the last 5 only appear on their relevant file types); on folders:
-`move-to` (share/output), `makezip` and `daterename` (both modes).
+`negative`, `mp4to3`, `splitfiles` (`.mp4`, `.pdf`), `email-extract` and
+`daterename --exif` (the last 5 only appear on their relevant file types);
+on folders: `move-to` (share/output), `makezip`, `joinfiles` and
+`daterename` (both modes).
 Registered under `HKCU` (not `HKLM`/`HKCR`), so no admin elevation is
 needed.
 
@@ -237,22 +238,31 @@ above).
 ### cases/webs
 
 #### Joinfiles
-Join every `.m4a` file already sitting in a folder into one, in
-alphabetical filename order, via ffmpeg's concat demuxer with stream copy
-(no re-encoding) - fast and lossless, but requires all the files to share
-a compatible codec/sample rate/channel layout; if they don't, ffmpeg's own
-error is what you see. Only `.m4a` is supported for now.
+Join every file of one supported type already sitting in a folder into
+one, in alphabetical filename order:
+
+- `.m4a` -> `joined.m4a`, via ffmpeg's concat demuxer with stream copy (no
+  re-encoding) - fast and lossless, but requires all the files to share a
+  compatible codec/sample rate/channel layout; if they don't, ffmpeg's own
+  error is what you see.
+- `.pdf` -> `joined.pdf`, via `pypdf` - every page of every PDF, in order.
 
 Run command:
 
-    joinfiles [folder]   (join every .m4a file in the folder into joined.m4a)
+    joinfiles [folder]   (join every .m4a or .pdf file in the folder)
 
-Needs at least 2 `.m4a` files in the folder; prints a message and does
-nothing otherwise. Output goes to `<folder>/joined.m4a` - a `joined.m4a`
-already there from a previous run is excluded from the *input* set (so a
-re-run doesn't fold last run's output back into the next one) and then
-overwritten. Source files are left untouched. Prints each file's name in
-the order it was joined, then the output path.
+Needs at least 2 files of the type in the folder; prints a message and
+does nothing otherwise. A folder holding both `.m4a` and `.pdf` files is
+refused with a message - move the files to join into a folder of their
+own. Output goes to `<folder>/joined.<ext>` - one already there from a
+previous run is excluded from the *input* set (so a re-run doesn't fold
+last run's output back into the next one) and then overwritten. Source
+files are left untouched. Prints each file's name in the order it was
+joined, then the output path.
+
+Also available as "Join files (joinfiles)" in the File Explorer
+right-click menu on folders - e.g. on the `<name> - parts` folder
+`splitfiles` writes, to put a split file back together.
 
 #### Lucky
 Open several (default is 4) page in default browser from googling
@@ -341,36 +351,45 @@ Configuration (in `~/.boring-stuff/BoringStuff.yml`, only prompted for when
       output: output
 
 #### Splitfiles
-Split a large file into shorter parts, dispatching on file type - only
-`.mp4` is supported for now (via ffmpeg's segment muxer, stream copy, no
-re-encoding). Counterpart of `joinfiles`, above - the parts it writes are
-ordinary same-codec files, so `joinfiles`'s join logic can put them back
-together.
+Split a large file into shorter parts, dispatching on file type -
+`.mp4` (via ffmpeg's segment muxer, stream copy, no re-encoding) and
+`.pdf` (via `pypdf`, by page count). Counterpart of `joinfiles`, above -
+running `joinfiles` on the parts folder puts them back together.
 
 Run command:
 
     splitfiles [file.mp4]         prompt for the part length, then split
     splitfiles [file.mp4] -m 45   split into 45-minute parts, no prompt
+    splitfiles [file.pdf]         prompt for the pages per part, then split
+    splitfiles [file.pdf] -p 20   split into 20-page parts, no prompt
 
-Cut points are computed from the file's real duration (`ffprobe`) up
-front: a part is only started for a remainder of at least 5 minutes - a
-shorter remainder is folded into the previous part instead of becoming
-its own tiny file. A file that would end up as a single part is reported
-as "nothing to split" and nothing is written.
+`-m` only applies to videos and `-p` only to PDFs - the wrong one is
+refused with a message.
+
+For video, cut points are computed from the file's real duration
+(`ffprobe`) up front: a part is only started for a remainder of at least
+5 minutes - a shorter remainder is folded into the previous part instead
+of becoming its own tiny file. PDFs follow the same idea: a remainder
+under 1/6 of the part size is folded into the last part (21 pages in
+10-page parts -> 10 + 11, not 10 + 10 + 1). A file that would end up as a
+single part is reported as "nothing to split" and nothing is written. A
+password-protected PDF is refused with a message.
 
 Parts go into a sibling `<name> - parts\` folder, named
-`<name> - part 01.mp4`, `<name> - part 02.mp4`, ... - the original file is
-never modified, moved, or deleted.
+`<name> - part 01.mp4`, `<name> - part 02.mp4`, ... (`.pdf` likewise) -
+the original file is never modified, moved, or deleted.
 
-Also available from the File Explorer right-click menu on `.mp4` files
-(see "Add Boring Stuff to the File Explorer right-click menu" above).
+Also available from the File Explorer right-click menu on `.mp4` and
+`.pdf` files (see "Add Boring Stuff to the File Explorer right-click menu"
+above).
 
-Configuration (in `~/.boring-stuff/BoringStuff.yml`) - an optional
-preference, like `openwebs`'s groups: a missing key just falls back to 30
-minutes rather than being prompted for:
+Configuration (in `~/.boring-stuff/BoringStuff.yml`) - optional
+preferences, like `openwebs`'s groups: a missing key just falls back to
+30 minutes / 10 pages rather than being prompted for:
 
     splitfiles:
       minutes: 30
+      pdf_pages_per_part: 10
 
 ### cases/wins
 

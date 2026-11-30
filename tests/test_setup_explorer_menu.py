@@ -298,3 +298,20 @@ def test_main_installs_by_default(monkeypatch):
     setup_explorer_menu.main([])
 
     assert called == [True]
+
+
+def test_register_all_puts_splitfiles_on_pdf():
+    setup_explorer_menu.register_all()
+
+    base = "Software\\Classes\\SystemFileAssociations\\.pdf\\shell\\BoringTestByType\\shell"
+    assert key_exists(f"{base}\\Splitfiles")
+    assert not key_exists(f"{base}\\Mp4to3")
+
+
+def test_register_all_puts_joinfiles_on_folders_but_not_on_files():
+    setup_explorer_menu.register_all()
+
+    item = "Software\\Classes\\Directory\\shell\\BoringTest\\shell\\Joinfiles"
+    assert read_named_value(item, "MUIVerb") == "Join files (joinfiles)"
+    assert read_default_value(f"{item}\\command") == f'"{setup_explorer_menu.MENU_DIR / "run_joinfiles.bat"}" "%1"'
+    assert not key_exists("Software\\Classes\\*\\shell\\BoringTest\\shell\\Joinfiles")
