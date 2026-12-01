@@ -210,10 +210,21 @@ Run command:
 
     summarizator <file>
 
-Supported types: `.txt`, `.md`, `.pdf`, `.docx`, `.msg`, `.eml`, `.html`,
-`.htm`, `.rtf`. For e-mails the agent gets `From`/`To`/`Cc`/`Date`/`Subject`
-plus the body (attachments are ignored); for HTML only the visible text.
-Old binary `.doc` and scanned PDFs without a text layer are not supported.
+Supported types:
+
+| Kind | Extensions | What is read |
+|---|---|---|
+| Documents | `.txt`, `.md`, `.pdf`, `.docx`, `.odt`, `.rtf`, `.html`, `.htm` | the text (HTML: visible text only) |
+| E-mails | `.msg`, `.eml` | `From`/`To`/`Cc`/`Date`/`Subject` plus the body; attachments are ignored |
+| Subtitles | `.srt`, `.vtt` | the spoken lines only (no cue numbers or timestamps) |
+| Logs, data | `.log`, `.json`, `.xml`, `.yaml`, `.yml` | line by line |
+| Tables | `.csv`, `.xlsx` | every row (every sheet), cells separated by ` | ` |
+| Presentations | `.pptx` | every slide's text in order, plus speaker notes |
+
+The agent is told what kind of file it reads (a log is summarized as what
+happened and what to fix, a table as what the data shows, ...) and how big
+the whole file is. Old binary `.doc`/`.xls`/`.ppt`, images and scanned PDFs
+without a text layer are not supported.
 
 The result is printed and saved beside the original as
 `<name> - summary.md` (an existing one is never overwritten - a `(1)`,
