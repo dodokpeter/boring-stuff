@@ -463,6 +463,8 @@ def test_main_processes_and_renames_processed_file(tmp_path, monkeypatch, capsys
     out = capsys.readouterr().out
     assert "Processing: email.msg" in out
     assert "Saved: 2026-08-25 Peter Dodok.pdf" in out
+    assert f"Moved to: {processed_path.resolve()}" in out
+    assert f"Extracted files are in: {output_dir.resolve()}" in out
 
 
 def test_main_adds_a_suffix_when_two_emails_rename_to_the_same_processed_name(tmp_path, monkeypatch):
@@ -500,7 +502,13 @@ def test_main_reports_when_no_messages_found(tmp_path, monkeypatch, capsys):
 
     email_extract.main([])
 
-    assert "No .msg files found" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "No .msg files found" in out
+    boring_stuff_dir = (tmp_path / ".boring-stuff").resolve()
+    assert f"Drop folder:      {boring_stuff_dir / 'emails-to-process'}" in out
+    assert f"Output folder:    {boring_stuff_dir / 'output'}" in out
+    assert f"Processed folder: {boring_stuff_dir / 'emails-to-process' / 'processed'}" in out
+    assert "Extracted files are in" not in out
 
 
 def test_main_msg_path_argument_moves_file_into_drop_folder_then_processes_it(tmp_path, monkeypatch, capsys):
@@ -528,7 +536,9 @@ def test_main_msg_path_argument_moves_file_into_drop_folder_then_processes_it(tm
     assert (processed_dir / "2026-08-31 Peter Dodok 2026-08-25 Hello.msg").exists()
 
     out = capsys.readouterr().out
-    assert "Moved into drop folder: email.msg" in out
+    assert f"Moved: {source.resolve()}" in out
+    assert f"   -> {(drop_dir / 'email.msg').resolve()}" in out
+    assert f"Moved to: {(processed_dir / '2026-08-31 Peter Dodok 2026-08-25 Hello.msg').resolve()}" in out
 
 
 def test_main_msg_path_argument_exits_cleanly_when_source_does_not_exist(tmp_path, monkeypatch, capsys):
