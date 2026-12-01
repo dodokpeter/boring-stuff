@@ -48,7 +48,11 @@ SUBMENU_LABEL = "Boring"
 EXIF_EXTENSIONS = [".jpg", ".jpeg", ".heic", ".tif", ".tiff"]
 
 # Document types "summarizator" can read (its EXTRACTORS - see issue #80).
-SUMMARIZE_EXTENSIONS = [".txt", ".md", ".pdf", ".docx", ".msg", ".eml", ".html", ".htm", ".rtf"]
+SUMMARIZE_EXTENSIONS = [
+    ".txt", ".md", ".pdf", ".docx", ".msg", ".eml", ".html", ".htm", ".rtf",
+    # issue #81
+    ".srt", ".vtt", ".log", ".csv", ".json", ".xml", ".yaml", ".yml", ".xlsx", ".odt", ".pptx",
+]  # fmt: skip
 
 # Extensions "negative" shows up on - a reasonable common set, not
 # exhaustive of everything Pillow can actually open (see issue #58).

@@ -23,6 +23,14 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `summarizator` reads more file types: subtitles (`.srt`, `.vtt`), logs
+  (`.log`), data files (`.csv`, `.json`, `.xml`, `.yaml`, `.yml`),
+  spreadsheets (`.xlsx`), OpenDocument text (`.odt`) and presentations
+  (`.pptx`, new dependency `python-pptx` - run `uv sync`). The agent is told
+  the file kind and the whole file's size. Large files split between lines,
+  rows, cues or slides; CSV/`.xlsx` parts repeat the header row (and sheet
+  name). "Summarize" appears on these types in the File Explorer menu too -
+  re-run `setup_explorer_menu.py`. See issue #81.
 - `summarizator` summarizes the parts of a long document up to 4 at a time
   instead of one after another (a 247-page book: ~4 min -> ~2 min), and shows
   clearer progress: reading, document size, each part's time, total time.

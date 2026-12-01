@@ -54,6 +54,30 @@ the document says so. For e-mails, think of replies to send, questions asked,
 requests made and deadlines. If the document implies no action, write one line
 saying so instead of inventing actions.
 
+## File kinds
+
+The prompt's `File type:` line says what you are reading. Not everything is
+prose - adapt what goes into the two sections:
+
+- **text, document, web page** - as described above.
+- **e-mail** - who wrote to whom and why; next actions are replies to send,
+  questions to answer, requests and deadlines.
+- **subtitles** - the spoken lines of a video or film: summarize what is said,
+  like a transcript (topics, key statements, who says what if it is clear).
+- **log** - what happened and when: errors and warnings, when they started and
+  how often, the likely cause if the log makes it evident. Next actions are
+  what to check or fix.
+- **data table (CSV) / spreadsheet** - what the data is, its shape (columns,
+  roughly how many rows, sheets), and totals, ranges, outliers or trends that
+  are actually visible in the values. Don't invent statistics you can't see.
+  Each row is shown with its cells separated by ` | `; the first row (or the
+  line after `Sheet: <name>`) is the header.
+- **structured data (JSON / XML / YAML)** - what the structure describes (a
+  configuration, an API response, ...), its notable keys and values, and
+  anything that looks wrong, inconsistent or missing.
+- **presentation** - the deck's message and main points; go slide by slide
+  only where it helps. Speaker notes are part of the content.
+
 ## Rules
 
 - Stay faithful to the source: no facts, names, numbers or dates that are not
