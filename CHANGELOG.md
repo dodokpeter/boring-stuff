@@ -171,6 +171,11 @@ not backfilled here.
 - CI now runs a `lint` job (`ruff`) and tests on both `ubuntu-latest` and
   `windows-latest`, so the Windows-only code actually gets exercised.
 
+### Changed
+- `email-extract` prints full folder paths: the drop, output and processed
+  folders at the start, where a given `.msg` was moved from and to, where
+  each processed `.msg` ended up, and the output folder at the end (#90).
+
 ### Fixed
 - `summarizator`: an English book was summarized in Slovak. With the
   default `summarizator.language: document`, a short first call now detects

@@ -248,7 +248,7 @@ def main(argv=None):
         print(e)
         sys.exit(1)
 
-    boring_stuff_dir = Path.home() / ".boring-stuff"
+    boring_stuff_dir = (Path.home() / ".boring-stuff").resolve()
     drop_dir = boring_stuff_dir / folder_name
     output_dir = boring_stuff_dir / OUTPUT_FOLDER_NAME
     processed_dir = drop_dir / PROCESSED_SUBFOLDER_NAME
@@ -257,14 +257,20 @@ def main(argv=None):
     output_dir.mkdir(parents=True, exist_ok=True)
     processed_dir.mkdir(parents=True, exist_ok=True)
 
+    print(f"Drop folder:      {drop_dir}")
+    print(f"Output folder:    {output_dir}")
+    print(f"Processed folder: {processed_dir}")
+    print()
+
     if args.msg_path:
-        source = Path(args.msg_path)
+        source = Path(args.msg_path).resolve()
         if not source.exists():
             print(f"'{source}' does not exist.")
             sys.exit(1)
         target = unique_path(drop_dir / source.name)
         shutil.move(str(source), str(target))
-        print(f"Moved into drop folder: {target.name}")
+        print(f"Moved: {source}")
+        print(f"   -> {target}")
 
     message_files = find_message_files(drop_dir)
     if not message_files:
@@ -286,6 +292,10 @@ def main(argv=None):
         processed_name = f"{processed_date_str} {sender_name} {sent_date_str} {subject}.msg"
         target = unique_path(processed_dir / processed_name)
         shutil.move(str(msg_path), str(target))
+        print(f"  Moved to: {target}")
+
+    print()
+    print(f"Extracted files are in: {output_dir}")
 
 
 if __name__ == "__main__":

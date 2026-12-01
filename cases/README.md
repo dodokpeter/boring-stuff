@@ -548,6 +548,11 @@ Run command:
     email-extract                  process whatever's already in the drop folder
     email-extract <file.msg>       move that .msg into the drop folder first, then process it
 
+The output starts with the full paths of the drop, output and processed
+folders, shows where a given `.msg` was moved from and to and where each
+processed `.msg` ended up, and ends with the output folder's full path -
+so you know where to look without remembering `~/.boring-stuff`.
+
 The second form is what the File Explorer right-click menu uses (see
 "Add Boring Stuff to the File Explorer right-click menu" above) - it's
 also handy for a `.msg` you already saved somewhere, without needing to
