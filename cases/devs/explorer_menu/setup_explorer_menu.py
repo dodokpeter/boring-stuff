@@ -6,6 +6,8 @@
 #     FILE_ONLY_ITEMS_BY_EXTENSION below
 #   - on folders: move-to (share/output), makezip, joinfiles, daterename
 #     (both modes)
+#   - a "Boring - Summarize" shortcut in the user's "Send to" menu, which
+#     summarizes every selected file into one summary (issue #85)
 # Registered under HKCU (not HKLM/HKCR machine-wide), so no admin
 # elevation is needed. Uses the same "B"-lettered icon as the taskbar
 # shortcut (core/icon.py) - generated fresh (or regenerated) on every run.
@@ -31,6 +33,7 @@
 # Run with --uninstall to remove the registered menu again.
 
 import argparse
+import os
 import winreg
 from pathlib import Path
 
@@ -57,6 +60,13 @@ SUMMARIZE_EXTENSIONS = [
 # Extensions "negative" shows up on - a reasonable common set, not
 # exhaustive of everything Pillow can actually open (see issue #58).
 NEGATIVE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".bmp", ".gif"]
+
+# "Send to" passes all the selected files to one process (the Boring menu
+# starts one process per file), and is offered on every file type - so this
+# is the way to summarize a mixed selection into one summary (issue #85).
+SENDTO_DIR = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming")) / "Microsoft" / "Windows" / "SendTo"
+SENDTO_LABEL = "Boring - Summarize"
+SENDTO_BAT = "run_summarizator_many.bat"
 
 # Shared by both the "*" (every file) and "Directory" (every folder)
 # registrations - same two commands, same .bat wrappers either way.
@@ -155,6 +165,31 @@ def system_file_association_key(extension):
     return f"SystemFileAssociations\\{extension}"
 
 
+def sendto_shortcut_path():
+    return SENDTO_DIR / f"{SENDTO_LABEL}.lnk"
+
+
+def create_sendto_shortcut():
+    """A .lnk in the Send to folder pointing at the .bat wrapper, with the
+    Boring icon - built with IShellLink, like setup_taskbar_icon.py."""
+    import pythoncom
+    from win32com.shell import shell
+
+    link = pythoncom.CoCreateInstance(
+        shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLinkW
+    )
+    link.SetPath(str(MENU_DIR / SENDTO_BAT))
+    link.SetIconLocation(str(ICON_PATH), 0)
+    link.SetWorkingDirectory(str(REPO_ROOT))
+    link.SetDescription("Summarize the selected files into one summary (summarizator)")
+    SENDTO_DIR.mkdir(parents=True, exist_ok=True)
+    link.QueryInterface(pythoncom.IID_IPersistFile).Save(str(sendto_shortcut_path()), True)
+
+
+def remove_sendto_shortcut():
+    sendto_shortcut_path().unlink(missing_ok=True)
+
+
 def register_all():
     generate_icon(ICON_PATH)
     # Start clean, so keys from an older layout (e.g. the colliding
@@ -169,6 +204,7 @@ def register_all():
         register_boring_submenu(
             system_file_association_key(extension), FILE_ITEMS + items, verb_name=typed_submenu_name()
         )
+    create_sendto_shortcut()
 
 
 def delete_key_tree(root, path):
@@ -204,7 +240,8 @@ def remove_registrations():
 
 def uninstall():
     remove_registrations()
-    print(f"Removed the '{SUBMENU_LABEL}' Explorer context menu.")
+    remove_sendto_shortcut()
+    print(f"Removed the '{SUBMENU_LABEL}' Explorer context menu and the '{SENDTO_LABEL}' Send to shortcut.")
 
 
 def main(argv=None):
@@ -218,6 +255,7 @@ def main(argv=None):
 
     register_all()
     print(f"Registered the '{SUBMENU_LABEL}' Explorer context menu (files and folders).")
+    print(f"Added '{SENDTO_LABEL}' to the 'Send to' menu.")
     print("On Windows 11, look under 'Show more options' (or Shift+right-click) - see issue #58.")
 
 

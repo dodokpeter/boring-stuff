@@ -8,13 +8,15 @@ from cases.devs.explorer_menu import setup_explorer_menu
 
 
 @pytest.fixture(autouse=True)
-def isolated_submenu_name(monkeypatch):
+def isolated_submenu_name(monkeypatch, tmp_path):
     # Never touch the real "Boring" submenu - that's the one that would
     # show up in the developer's actual right-click menu. Also stub out
     # generate_icon() so register_all() doesn't regenerate the real
     # ~/.boring-stuff/boring.ico on every test run.
     monkeypatch.setattr(setup_explorer_menu, "SUBMENU_NAME", "BoringTest")
     monkeypatch.setattr(setup_explorer_menu, "generate_icon", lambda icon_path: None)
+    # Nor the real "Send to" folder.
+    monkeypatch.setattr(setup_explorer_menu, "SENDTO_DIR", tmp_path / "SendTo")
     yield
     setup_explorer_menu.uninstall()
 
@@ -350,3 +352,48 @@ def test_uninstall_removes_the_summarize_item():
 
     key = setup_explorer_menu.system_file_association_key(".txt")
     assert not key_exists(f"Software\\Classes\\{key}\\shell\\BoringTestByType")
+
+
+# --- "Send to" shortcut (issue #85) ---------------------------------------------
+
+
+def test_register_all_creates_the_send_to_shortcut_with_icon_and_target():
+    import pythoncom
+    from win32com.shell import shell
+
+    setup_explorer_menu.register_all()
+
+    path = setup_explorer_menu.sendto_shortcut_path()
+    assert path.name == "Boring - Summarize.lnk"
+    assert path.is_file()
+    link = pythoncom.CoCreateInstance(
+        shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLinkW
+    )
+    link.QueryInterface(pythoncom.IID_IPersistFile).Load(str(path))
+    target, _data = link.GetPath(0)
+    assert target.lower() == str(setup_explorer_menu.MENU_DIR / "run_summarizator_many.bat").lower()
+    icon, _index = link.GetIconLocation()
+    assert icon.lower() == str(setup_explorer_menu.ICON_PATH).lower()
+
+
+def test_uninstall_removes_the_send_to_shortcut():
+    setup_explorer_menu.register_all()
+
+    setup_explorer_menu.uninstall()
+
+    assert not setup_explorer_menu.sendto_shortcut_path().exists()
+
+
+def test_send_to_bat_passes_every_argument_to_summarizator():
+    text = (setup_explorer_menu.MENU_DIR / "run_summarizator_many.bat").read_text(encoding="utf-8")
+
+    assert 'summarizator.exe" %*' in text
+
+
+def test_menu_bat_collects_and_closes_at_once_when_handed_over():
+    from cases.devs import summarizator
+
+    text = (setup_explorer_menu.MENU_DIR / "run_summarizator.bat").read_text(encoding="utf-8")
+
+    assert '--collect "%~1"' in text
+    assert f"if %errorlevel%=={summarizator.HANDED_OVER_EXIT_CODE} exit /b 0" in text

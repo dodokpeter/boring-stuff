@@ -4,6 +4,17 @@
 #
 # summarizator <file>   summarize <file>, print the result, and save it
 #                       beside the file as "<name> - summary.md"
+# summarizator <file> <file> ...
+#                       summarize several files into one combined summary,
+#                       saved as "summary_yyyy_mm_dd___HH_mm_ss.md" in the
+#                       (first) file's folder - see issue #85. Unsupported,
+#                       missing and text-less files are skipped and listed.
+# summarizator --collect <file>
+#                       only for the Explorer menu wrapper: Explorer starts
+#                       one process per selected file, so the first one
+#                       collects the others' paths (see collect()) and makes
+#                       one combined summary; the rest hand their path over
+#                       and exit with HANDED_OVER_EXIT_CODE.
 #
 # Supported types (dispatch on extension, case-insensitive - EXTRACTORS
 # below): .txt .md .pdf .docx .msg .eml .html .htm .rtf. The text is
@@ -39,13 +50,18 @@ import argparse
 import csv
 import email
 import io
+import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass
+from datetime import datetime
 from email import policy
+from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -69,9 +85,21 @@ PARALLEL_PARTS = 4
 
 SUMMARY_SUFFIX = " - summary.md"
 
+# The combined summary of several files - same timestamp style as makezip.
+MULTI_SUMMARY_NAME = "summary_%Y_%m_%d___%H_%M_%S.md"
+
 
 class SummarizatorError(Exception):
     """A problem to report to the user as a message + non-zero exit."""
+
+
+class SkippedFile(Exception):
+    """A file that can't be summarized. In a multi-file run it's skipped and
+    listed with `reason`; on its own it's an error with the full message."""
+
+    def __init__(self, reason, detail=None):
+        super().__init__(detail or reason)
+        self.reason = reason
 
 
 # --- configuration -----------------------------------------------------------
@@ -665,6 +693,33 @@ def elapsed(start):
     return f"{time.monotonic() - start:.0f} s"
 
 
+def run_in_parallel(tasks):
+    """Run `tasks` - (label, function) pairs - up to PARALLEL_PARTS at a time
+    (each is a separate `claude -p` process), print "<label> done (<time>)"
+    as each finishes, and return the results in task order. The first
+    failure is re-raised."""
+    results = [None] * len(tasks)
+    if not tasks:
+        return results
+
+    def timed(function):
+        start = time.monotonic()
+        return function(), elapsed(start)
+
+    executor = ThreadPoolExecutor(max_workers=min(PARALLEL_PARTS, len(tasks)))
+    try:
+        futures = {executor.submit(timed, function): (i, label) for i, (label, function) in enumerate(tasks)}
+        for future in as_completed(futures):
+            index, label = futures[future]
+            results[index], took = future.result()  # re-raises a failed task's error
+            print(f"{label} done ({took})")
+    finally:
+        # On a failure, don't start the tasks still waiting; the ones
+        # already running are left to finish.
+        executor.shutdown(wait=True, cancel_futures=True)
+    return results
+
+
 def summarize_parts(executable, file_name, language, parts, size=None):
     """Summarize `parts` (the output of split_into_parts()): one call for a
     single part, otherwise one call per part - up to PARALLEL_PARTS at a
@@ -680,25 +735,15 @@ def summarize_parts(executable, file_name, language, parts, size=None):
     total = len(parts)
     workers = min(PARALLEL_PARTS, total)
     print(f"{file_name} - long document, split into {total} parts, summarizing up to {workers} at a time")
-
-    def summarize_part(number, text):
-        start = time.monotonic()
-        summary = run_claude(executable, document_prompt(file_name, language, text, number, total, size))
-        return summary, elapsed(start)
-
-    summaries = [None] * total
-    executor = ThreadPoolExecutor(max_workers=workers)
-    try:
-        futures = {executor.submit(summarize_part, n, text): n for n, text in enumerate(parts, start=1)}
-        for future in as_completed(futures):
-            number = futures[future]
-            summary, took = future.result()  # re-raises a failed part's error
-            summaries[number - 1] = summary
-            print(f"Part {number}/{total} done ({took})")
-    finally:
-        # On a failure, don't start the parts still waiting; the ones
-        # already running are left to finish.
-        executor.shutdown(wait=True, cancel_futures=True)
+    summaries = run_in_parallel(
+        [
+            (
+                f"Part {number}/{total}",
+                partial(run_claude, executable, document_prompt(file_name, language, text, number, total, size)),
+            )
+            for number, text in enumerate(parts, start=1)
+        ]
+    )
 
     print("Combining ...")
     start = time.monotonic()
@@ -707,48 +752,124 @@ def summarize_parts(executable, file_name, language, parts, size=None):
     return combined
 
 
-# --- command -----------------------------------------------------------------
+# --- reading files -----------------------------------------------------------
 
 
-def summary_path_for(path):
-    return unique_path(path.with_name(f"{path.stem}{SUMMARY_SUFFIX}"))
+@dataclass
+class Document:
+    path: Path
+    units: list
+    size: str  # e.g. "247 pages, 512,345 characters" - also told to the agent
 
 
-def summarize_file(path):
-    """Summarize `path`, save the result beside it and return
-    (summary_text, saved_path). Raises SummarizatorError for anything the
-    user should be told about; writes nothing in that case."""
+def read_document(path):
+    """Extract `path`'s text. Raises SkippedFile when it can't be
+    summarized: missing, not a file, an unsupported type, unreadable, or no
+    extractable text."""
     if not path.is_file():
-        raise SummarizatorError(f"'{path}' is not a file.")
+        reason = "file not found" if not path.exists() else "not a file"
+        raise SkippedFile(reason, f"'{path}' is not a file.")
+    if path.suffix.lower() not in EXTRACTORS:
+        supported = ", ".join(sorted(EXTRACTORS))
+        raise SkippedFile(
+            "unsupported file type",
+            f"Unsupported file type '{path.suffix}' - summarizator supports: {supported}",
+        )
 
     start = time.monotonic()
     print(f"Reading {path.name} ...")
-    units = extract_units(path)
+    try:
+        units = extract_units(path)
+    except SummarizatorError as error:
+        raise SkippedFile(str(error)) from error
+    except Exception as error:  # a damaged file of a supported type
+        message = f"{path.name} can't be read ({type(error).__name__}: {error})."
+        raise SkippedFile(message) from error
     block_name = BLOCK_NAMES.get(path.suffix.lower(), "text blocks")
     # Also told to the agent: a part only sees its own slice, so it can't
     # know e.g. how many rows the whole CSV has.
     size = f"{len(units)} {block_name}, {sum(map(len, units)):,} characters"
     print(f"{size} ({elapsed(start)})")
     if not units:
-        raise SummarizatorError(
-            f"{path.name} has no extractable text (a scanned PDF without a text layer, or an empty file?)."
+        raise SkippedFile(
+            "no extractable text",
+            f"{path.name} has no extractable text (a scanned PDF without a text layer, or an empty file?).",
         )
+    return Document(path, units, size)
 
-    language, max_parts = load_settings()
-    parts = split_into_parts(units, limit=PART_CHAR_LIMIT)
-    if len(parts) > max_parts:
+
+def select_documents(paths):
+    """Read every path; return (documents, skipped) - the documents sorted
+    by file name, so the result doesn't depend on the order Explorer hands
+    the files over in, and skipped as (path, SkippedFile) pairs. A file given
+    twice is read once."""
+    documents, skipped, seen = [], [], set()
+    for path in paths:
+        key = str(path.resolve()).lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        try:
+            documents.append(read_document(path))
+        except SkippedFile as skip:
+            skipped.append((path, skip))
+    documents.sort(key=lambda document: (document.path.name.lower(), str(document.path).lower()))
+    return documents, skipped
+
+
+def plural(count, word):
+    return f"{count} {word}" + ("" if count == 1 else "s")
+
+
+def print_selection(documents, skipped):
+    print()
+    print(f"Analyzing {plural(len(documents), 'file')}:")
+    for document in documents:
+        print(f"  {document.path.name}")
+    if skipped:
+        print(f"Skipped {plural(len(skipped), 'file')}:")
+        width = max(len(path.name) for path, _skip in skipped)
+        for path, skip in skipped:
+            print(f"  {path.name:<{width}}  - {skip.reason}")
+    print()
+
+
+# --- summarizing -------------------------------------------------------------
+
+
+def summary_path_for(path):
+    return unique_path(path.with_name(f"{path.stem}{SUMMARY_SUFFIX}"))
+
+
+def check_part_limit(count, max_parts, what):
+    if count > max_parts:
         raise SummarizatorError(
-            f"{path.name} needs {len(parts)} parts, but the limit is {max_parts}.\n"
+            f"{what} needs {count} parts, but the limit is {max_parts}.\n"
             f"Raise summarizator.maxParts in {create_config_path(None)} to summarize it anyway."
         )
 
-    executable = find_claude()
+
+def resolve_language(executable, language, sample):
     if language.lower() == DEFAULT_LANGUAGE:
-        detected = detect_language(executable, parts[0])
+        detected = detect_language(executable, sample)
         if detected:
             print(f"Language: {detected}")
-            language = detected
-    summary = summarize_parts(executable, path.name, language, parts, size)
+            return detected
+    return language
+
+
+def summarize_document(document, start=None):
+    """Summarize one document, save the result beside it as
+    "<name> - summary.md" and return (summary_text, saved_path)."""
+    start = time.monotonic() if start is None else start
+    path = document.path
+    language, max_parts = load_settings()
+    parts = split_into_parts(document.units, limit=PART_CHAR_LIMIT)
+    check_part_limit(len(parts), max_parts, path.name)
+
+    executable = find_claude()
+    language = resolve_language(executable, language, parts[0])
+    summary = summarize_parts(executable, path.name, language, parts, document.size)
     if len(parts) > 1:
         summary += f"\n\n_Summarized in {len(parts)} parts._"
 
@@ -758,15 +879,352 @@ def summarize_file(path):
     return summary, target
 
 
-def main(argv=None):
-    record_usage("summarizator")
-    parser = argparse.ArgumentParser(description="Summarize a text document and suggest next actions via Claude")
-    parser.add_argument("path", nargs="+", help=f"the document to summarize ({', '.join(sorted(EXTRACTORS))})")
-    args = parser.parse_args(argv)
-    path = Path(" ".join(args.path))
-
+def summarize_file(path):
+    """Summarize `path`, save the result beside it and return
+    (summary_text, saved_path). Raises SummarizatorError for anything the
+    user should be told about; writes nothing in that case."""
+    start = time.monotonic()
     try:
-        summary, saved = summarize_file(path)
+        document = read_document(path)
+    except SkippedFile as skip:
+        raise SummarizatorError(str(skip)) from skip
+    return summarize_document(document, start)
+
+
+def document_labels(documents):
+    """How the files are named in the combined summary: file names, or full
+    paths when they come from different folders."""
+    if len({document.path.resolve().parent for document in documents}) == 1:
+        return [document.path.name for document in documents]
+    return [str(document.path.resolve()) for document in documents]
+
+
+def files_prompt(language, labels, documents, file_summaries):
+    blocks = "\n\n".join(
+        f'<file name="{label}" type="{file_kind(document.path.name)}" size="{document.size}">\n{summary}\n</file>'
+        for label, document, summary in zip(labels, documents, file_summaries, strict=True)
+    )
+    listing = "\n".join(f"- {label}" for label in labels)
+    return (
+        f"Files mode: {len(labels)} separate files that belong together were each summarized. "
+        "Combine their summaries below into one result covering all of them, in the four-section "
+        "files-mode format.\n"
+        f"Output language: {language_instruction(language)}\n"
+        f"The analyzed files, in this order (list them exactly like this):\n{listing}\n\n"
+        f"<document>\n{blocks}\n</document>\n" + language_reminder(language)
+    )
+
+
+def summarize_each(executable, documents, language, parts_per_document):
+    """The summary of every document, in order. All parts of all files run
+    through one pool (up to PARALLEL_PARTS at a time); then the parts of
+    each split file are combined."""
+    count = len(documents)
+    for number, (document, parts) in enumerate(zip(documents, parts_per_document, strict=True), start=1):
+        note = f" - long document, split into {len(parts)} parts" if len(parts) > 1 else ""
+        print(f"File {number}/{count}: {document.path.name}{note}")
+    print(f"Summarizing up to {PARALLEL_PARTS} at a time ...")
+
+    tasks, owners = [], []
+    for number, (document, parts) in enumerate(zip(documents, parts_per_document, strict=True), start=1):
+        name, total = document.path.name, len(parts)
+        for part, text in enumerate(parts, start=1):
+            if total == 1:
+                label = f"File {number}/{count} {name}"
+                prompt = document_prompt(name, language, text, size=document.size)
+            else:
+                label = f"File {number}/{count} {name}, part {part}/{total}"
+                prompt = document_prompt(name, language, text, part, total, document.size)
+            tasks.append((label, partial(run_claude, executable, prompt)))
+            owners.append(number - 1)
+    results = run_in_parallel(tasks)
+
+    per_document = [[] for _ in documents]
+    for owner, summary in zip(owners, results, strict=True):
+        per_document[owner].append(summary)
+
+    combine_tasks, combine_owners = [], []
+    for index, (document, summaries) in enumerate(zip(documents, per_document, strict=True)):
+        if len(summaries) > 1:
+            prompt = combine_prompt(document.path.name, language, summaries, document.size)
+            combine_tasks.append((f"{document.path.name}: parts combined", partial(run_claude, executable, prompt)))
+            combine_owners.append(index)
+    file_summaries = [summaries[0] for summaries in per_document]
+    for index, summary in zip(combine_owners, run_in_parallel(combine_tasks), strict=True):
+        file_summaries[index] = summary
+    return file_summaries
+
+
+def multi_summary_path(documents, now=None):
+    now = datetime.now() if now is None else now
+    return unique_path(documents[0].path.resolve().parent / now.strftime(MULTI_SUMMARY_NAME))
+
+
+def summarize_documents(documents, start=None):
+    """Summarize several documents into one combined summary, saved in the
+    first document's folder as summary_<timestamp>.md; return
+    (summary_text, saved_path). The total number of parts across all files
+    is checked against summarizator.maxParts before any call to Claude."""
+    start = time.monotonic() if start is None else start
+    language, max_parts = load_settings()
+    parts_per_document = [split_into_parts(document.units, limit=PART_CHAR_LIMIT) for document in documents]
+    check_part_limit(sum(map(len, parts_per_document)), max_parts, f"Summarizing these {len(documents)} files")
+
+    executable = find_claude()
+    sample_size = max(LANGUAGE_SAMPLE_CHARS // len(documents), 200)
+    sample = "\n\n".join(parts[0][:sample_size] for parts in parts_per_document)
+    language = resolve_language(executable, language, sample)
+
+    file_summaries = summarize_each(executable, documents, language, parts_per_document)
+    labels = document_labels(documents)
+    print("Combining all files ...")
+    combine_start = time.monotonic()
+    summary = run_claude(executable, files_prompt(language, labels, documents, file_summaries))
+    print(f"Combined ({elapsed(combine_start)})")
+
+    target = multi_summary_path(documents)
+    target.write_text(summary + "\n", encoding="utf-8")
+    print(f"Total time: {elapsed(start)}")
+    return summary, target
+
+
+def summarize_paths(paths):
+    """The command: one path behaves exactly like the single-file command
+    (#80); several paths are read, the unusable ones skipped and listed, and
+    what's left is summarized together - or on its own, if only one file is
+    left (issue #85)."""
+    start = time.monotonic()
+    if len(paths) == 1:
+        return summarize_file(paths[0])
+
+    documents, skipped = select_documents(paths)
+    print_selection(documents, skipped)
+    if not documents:
+        raise SummarizatorError("Nothing to analyze - none of the given files can be summarized.")
+    if len(documents) == 1:
+        return summarize_document(documents[0], start)
+    return summarize_documents(documents, start)
+
+
+def parse_paths(arguments):
+    """Each argument is a path - but if all of them joined with spaces name
+    an existing file, that's the one path (an unquoted path with spaces,
+    as the single-file command always accepted)."""
+    if len(arguments) > 1:
+        joined = Path(" ".join(arguments))
+        if joined.is_file():
+            return [joined]
+    return [Path(argument) for argument in arguments]
+
+
+# --- collecting an Explorer multi-selection (--collect) ----------------------
+# Explorer starts the menu command once per selected file. The first
+# process to start takes a lock and becomes the collector; every other one
+# writes its path into the spool folder (one file per path, so no two
+# writers share a file) and exits with HANDED_OVER_EXIT_CODE, which the
+# wrapper .bat recognizes to close its console at once. The collector
+# stops when no path has arrived for QUIET_WINDOW seconds, releases the
+# lock and summarizes everything it got - a later selection starts a new
+# collector.
+
+QUIET_WINDOW = 1.0
+POLL_INTERVAL = 0.1
+STALE_LOCK_SECONDS = 300
+HANDED_OVER_EXIT_CODE = 3
+LOCK_NAME = "summarizator-collect.lock"
+SPOOL_NAME = "summarizator-spool"
+
+
+def state_dir():
+    return Path.home() / ".boring-stuff"
+
+
+def process_alive(pid):
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        process_query_limited_information, still_active, access_denied = 0x1000, 259, 5
+        handle = kernel32.OpenProcess(process_query_limited_information, False, pid)
+        if not handle:
+            return ctypes.get_last_error() == access_denied
+        try:
+            code = ctypes.c_ulong()
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+                return True
+            return code.value == still_active
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def read_lock(lock_path):
+    """(content, age_seconds) of the lock, or None if there is none."""
+    try:
+        content = lock_path.read_text(encoding="utf-8")
+        age = time.time() - lock_path.stat().st_mtime
+    except OSError:
+        return None
+    return content, age
+
+
+def lock_is_stale(content, age):
+    """A lock left behind by a crashed collector: too old, or its process is
+    gone. A lock still being written (no pid yet) is not stale."""
+    if age > STALE_LOCK_SECONDS:
+        return True
+    try:
+        pid = int(content.split()[0])
+    except (ValueError, IndexError):
+        return False
+    return not process_alive(pid)
+
+
+def try_lock(lock_path):
+    """Take the collector lock (atomic exclusive create); a stale lock is
+    taken over. True if this process now holds it."""
+    for _attempt in range(3):
+        try:
+            fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            state = read_lock(lock_path)
+            if state is None:
+                continue  # released meanwhile - try again
+            content, age = state
+            if not lock_is_stale(content, age):
+                return False
+            # Move the stale lock aside - only one racing process can - and
+            # put it back if it turns out someone had just replaced it.
+            moved = lock_path.with_name(f"{lock_path.name}.{os.getpid()}-{secrets.token_hex(4)}")
+            try:
+                os.rename(lock_path, moved)
+            except OSError:
+                continue
+            if moved.read_text(encoding="utf-8") != content:
+                try:
+                    os.rename(moved, lock_path)
+                except OSError:
+                    moved.unlink(missing_ok=True)
+                return False
+            moved.unlink(missing_ok=True)
+            continue
+        with os.fdopen(fd, "w", encoding="utf-8") as lock_file:
+            lock_file.write(f"{os.getpid()} {time.time()}")
+        return True
+    return False
+
+
+def hand_over(path, spool):
+    """Write `path` into the spool as its own file (written under a temporary
+    name, then renamed, so the collector never reads half a path)."""
+    spool.mkdir(parents=True, exist_ok=True)
+    name = f"{time.time_ns()}-{os.getpid()}-{secrets.token_hex(4)}"
+    temporary = spool / f"{name}.tmp"
+    temporary.write_text(str(path), encoding="utf-8")
+    handed = spool / f"{name}.path"
+    os.rename(temporary, handed)
+    return handed
+
+
+def drain_spool(spool):
+    """Claim every handed-over path, oldest first. A spool file is claimed by
+    renaming it - exactly one of the collector and the writer taking it back
+    (see collect()) can win. Leftovers older than STALE_LOCK_SECONDS (from a
+    crashed collector) are dropped."""
+    paths = []
+    if not spool.is_dir():
+        return paths
+    for entry in sorted(spool.glob("*.path")):
+        claimed = entry.with_name(f"{entry.stem}.{os.getpid()}.claimed")
+        try:
+            os.rename(entry, claimed)
+        except OSError:
+            continue
+        try:
+            if time.time() - claimed.stat().st_mtime <= STALE_LOCK_SECONDS:
+                paths.append(Path(claimed.read_text(encoding="utf-8").strip()))
+        finally:
+            claimed.unlink(missing_ok=True)
+    return paths
+
+
+def collect(path, directory=None, quiet_window=None, clock=time.monotonic, sleep=time.sleep):
+    """Become the collector and return every collected path (this one
+    first), or hand `path` over to the running collector and return None."""
+    directory = state_dir() if directory is None else directory
+    quiet_window = QUIET_WINDOW if quiet_window is None else quiet_window
+    directory.mkdir(parents=True, exist_ok=True)
+    lock, spool = directory / LOCK_NAME, directory / SPOOL_NAME
+    path = path.absolute()
+
+    while True:
+        if try_lock(lock):
+            break
+        handed = hand_over(path, spool)
+        state = read_lock(lock)
+        if state is not None and not lock_is_stale(*state):
+            return None  # the collector will pick it up
+        # The collector let go before our path arrived - take it back,
+        # unless it was claimed after all, and try to collect ourselves.
+        try:
+            handed.unlink()
+        except FileNotFoundError:
+            return None
+
+    print("Collecting the selected files ...")
+    paths, last_arrival = [path], clock()
+    try:
+        while clock() - last_arrival < quiet_window:
+            arrived = drain_spool(spool)
+            if arrived:
+                paths.extend(arrived)
+                last_arrival = clock()
+            sleep(POLL_INTERVAL)
+    finally:
+        lock.unlink(missing_ok=True)
+    paths.extend(drain_spool(spool))  # handed over just before the release
+    return paths
+
+
+# --- command -----------------------------------------------------------------
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Summarize documents and suggest next actions via Claude - several files are "
+        "summarized into one combined summary"
+    )
+    parser.add_argument(
+        "path",
+        nargs="+",
+        help=f"the documents to summarize ({', '.join(sorted(EXTRACTORS))}); quote paths with spaces "
+        "when giving more than one",
+    )
+    parser.add_argument(
+        "--collect",
+        action="store_true",
+        help="for the File Explorer menu: collect the paths of other instances started for the same "
+        "selection and summarize them together",
+    )
+    args = parser.parse_args(argv)
+
+    if args.collect:
+        paths = collect(Path(" ".join(args.path)))
+        if paths is None:
+            print("Handed over to the summarizator already collecting this selection.")
+            sys.exit(HANDED_OVER_EXIT_CODE)
+    else:
+        paths = parse_paths(args.path)
+
+    record_usage("summarizator")
+    try:
+        summary, saved = summarize_paths(paths)
     except SummarizatorError as error:
         print(error)
         sys.exit(1)
