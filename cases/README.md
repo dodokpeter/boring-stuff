@@ -208,7 +208,7 @@ as bullet points, plus a checklist of follow-ups.
 
 Run command:
 
-    summarizator <file>
+    summarizator <file> [<file> ...]
 
 Supported types:
 
@@ -250,8 +250,45 @@ document's language (printed as `Language: ...`), and that language is then
 requested explicitly - asking for "the document's own language" alone was
 not reliable on long documents.
 
-Also in the File Explorer right-click menu as "Summarize (summarizator)" on
-the supported types.
+**Several files into one summary** (issue #85) - e.g. a contract, its annex
+and the e-mail about them:
+
+    summarizator "Contract.pdf" "Annex A.docx" "Re contract.msg"
+
+- Every file is checked on its own: an unsupported type, a missing file or a
+  file without extractable text is **skipped** and listed in the console
+  with the reason - that's not a failure. Nothing left -> a message and a
+  non-zero exit; exactly one file left -> the same as `summarizator <file>`.
+- The files are processed in alphabetical order. Each is summarized on its
+  own (a long one split into parts as usual - all parts of all files run up
+  to 4 at a time), then one more call combines the per-file summaries.
+- The result is saved as `summary_yyyy_mm_dd___HH_mm_ss.md` in the files'
+  folder (the first file's folder if they come from several), never
+  overwriting an existing one. It has four sections: the analyzed files
+  (full paths if from several folders), the common summary, the common next
+  actions, and a short summary per file. Skipped files are only listed in
+  the console.
+- `summarizator.maxParts` limits the parts of **all** files together.
+- With more than one file, paths with spaces must be quoted. A single
+  unquoted path with spaces still works as before.
+
+In the File Explorer:
+
+- **Boring menu** - "Summarize (summarizator)" on the supported types. With
+  several files selected, Windows starts the command once per file; the
+  first one collects the others' paths for about a second and makes **one**
+  combined summary, the others hand their path over and close their window
+  at once (`--collect`, used only by the menu wrapper). So the menu item
+  waits about a second longer, even for a single file. With a selection that
+  also contains unsupported types, Explorer decides by the file you
+  right-click whether the item is shown and for which files it runs - use
+  "Send to" for mixed selections. Explorer may also refuse or ask for
+  confirmation with more than 15 selected files.
+- **Send to -> "Boring - Summarize"** - offered for every file type, and all
+  selected files go to one summary (unsupported ones are skipped). A very
+  large selection can hit the Windows command-line length limit.
+
+Both are set up by `setup_explorer_menu.py` (`--uninstall` removes them).
 
 Optional configuration (in `~/.boring-stuff/BoringStuff.yml`) - a missing
 key just uses the default, without prompting:

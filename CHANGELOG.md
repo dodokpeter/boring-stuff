@@ -23,6 +23,16 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `summarizator` summarizes several files into one combined summary:
+  `summarizator <file> <file> ...` skips (and lists) unsupported, missing and
+  text-less files, summarizes each file, then combines them into
+  `summary_yyyy_mm_dd___HH_mm_ss.md` (analyzed files, common summary and next
+  actions, a short summary per file). `maxParts` counts the parts of all
+  files. In the File Explorer, selecting several files and choosing
+  "Summarize" makes one combined summary (one window stays open), and a new
+  "Send to -> Boring - Summarize" shortcut handles any selection - re-run
+  `setup_explorer_menu.py`. With several files, paths with spaces must be
+  quoted. See issue #85.
 - `summarizator` reads more file types: subtitles (`.srt`, `.vtt`), logs
   (`.log`), data files (`.csv`, `.json`, `.xml`, `.yaml`, `.yml`),
   spreadsheets (`.xlsx`), OpenDocument text (`.odt`) and presentations

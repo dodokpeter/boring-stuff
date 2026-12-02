@@ -24,7 +24,8 @@ language of the part summaries.
 
 ## What to produce
 
-Reply in Markdown with exactly two sections, each under a level-2 heading.
+Reply in Markdown with exactly two sections, each under a level-2 heading
+(files mode has four - see "Several files" below).
 **Write both headings in the output language too** - never leave them in
 English when the output language is not English. For example (only use the
 row of the output language you determined above):
@@ -101,3 +102,32 @@ in:
   the document text. Merge them into one result for the whole document in the
   same two-section format: remove duplicates, keep the most important points,
   and keep the order and the actions consistent.
+
+## Several files
+
+**Files mode**: several separate files that belong together (a contract and
+its annex, an e-mail thread, meeting notes and a presentation, ...) were each
+summarized. You get one `<file>` block per file - its name, type, size and its
+summary - instead of a document text. The output language is the one the
+prompt states (with "the document's own language", the language of the file
+summaries). This is the one case with **four** sections instead of two, in
+this order, all headings in the output language:
+
+| Output language | 1st | 2nd | 3rd | 4th |
+|---|---|---|---|---|
+| English | `## Analyzed files` | `## Summary` | `## Next actions` | `## Per file` |
+| Slovak | `## Analyzované súbory` | `## Zhrnutie` | `## Ďalšie kroky` | `## Jednotlivé súbory` |
+| Czech | `## Analyzované soubory` | `## Shrnutí` | `## Další kroky` | `## Jednotlivé soubory` |
+| German | `## Analysierte Dateien` | `## Zusammenfassung` | `## Nächste Schritte` | `## Einzelne Dateien` |
+
+1. **Analyzed files** - a bullet list of the files exactly as the prompt
+   lists them (same names, same order), nothing else.
+2. **Summary** - one common summary across all files: what they are together
+   and how they relate, then the key facts. Point out where files agree,
+   complement or contradict each other.
+3. **Next actions** - one common checklist (`- [ ] ...`) for all files, with
+   duplicates merged; mention the file an action comes from where it helps.
+4. **Per file** - for each file, in the listed order, a level-3 heading with
+   its name exactly as listed and 1-3 short bullets on what it contains.
+
+Nothing before the first heading, nothing after the fourth section.
