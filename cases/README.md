@@ -154,8 +154,18 @@ Run command:
 
     json-pretty            (pretty-print, 2-space indent)
     json-pretty --minify   (minify)
+    json-pretty --strict   (no automatic repairs)
 
-If the clipboard isn't valid JSON, or is empty, it prints an upper-case
+Text that isn't valid JSON because of a well-known mistake is repaired
+first, and the console says `REPAIRED:` with a list of what was changed:
+Jira/Confluence markup (`{{ ... }}`, `\{`, `{code}`, `{noformat}`), a
+Markdown code fence, trailing commas, comments, single or smart quotes,
+unquoted keys, Python's `True`/`False`/`None`, and text before or after the
+JSON. Text inside string values is never changed; broken structure
+(missing brackets or commas, several JSON values) is not guessed at. See
+issue #95.
+
+If the clipboard isn't valid JSON (even after the repairs), or is empty, it prints an upper-case
 `ERROR:` message and exits non-zero without touching the clipboard. For
 invalid JSON the message shows the line and column with a `^` marker under
 the problem, and a likely cause where it recognizes one: Jira/Confluence

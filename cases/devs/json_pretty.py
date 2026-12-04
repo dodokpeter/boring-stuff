@@ -4,11 +4,17 @@
 #
 # json-pretty            pretty-print (2-space indent)
 # json-pretty --minify   minify (no whitespace)
+# json-pretty --strict   no automatic repairs (see below)
+#
+# Text that isn't valid JSON is first repaired where the mistake is a
+# well-known one (Jira/Confluence markup, trailing commas, comments, single
+# quotes, ... - see cases/devs/json_repair.py, issue #95). A repair is never
+# silent: the console says REPAIRED: and lists what was changed.
 #
 # Text that isn't valid JSON is reported with an upper-case "ERROR:", the
 # line and column with a ^ marker, and a plain-language hint for common
 # causes (Jira markup, single quotes, trailing commas, ...) - the clipboard
-# is left unchanged. See issue #93.
+# is left unchanged - also when the repairs didn't help. See issue #93.
 
 import argparse
 import json
@@ -17,6 +23,7 @@ import sys
 
 import pyperclip
 
+from cases.devs.json_repair import repair
 from core.stats import record_usage
 
 # Characters of the offending line shown on each side of the error position.
@@ -101,6 +108,9 @@ def main(argv=None):
     record_usage("json-pretty")
     parser = argparse.ArgumentParser(description="Pretty-print or minify the clipboard's JSON text")
     parser.add_argument("-m", "--minify", action="store_true", help="minify instead of pretty-printing")
+    parser.add_argument(
+        "--strict", action="store_true", help="don't repair well-known mistakes (Jira markup, trailing commas, ...)"
+    )
     args = parser.parse_args(argv)
 
     text = pyperclip.paste()
@@ -111,8 +121,15 @@ def main(argv=None):
     try:
         data = json.loads(text)
     except json.JSONDecodeError as e:
-        print(explain(text, e))
-        sys.exit(1)
+        repaired = None if args.strict else repair(text)
+        if repaired is None:
+            print(explain(text, e))
+            sys.exit(1)
+        data = json.loads(repaired.text)
+        print("REPAIRED: the clipboard was not valid JSON - fixed before formatting:")
+        for note in repaired.notes:
+            print(f"  - {note}")
+        print()
 
     if args.minify:
         formatted = json.dumps(data, separators=(",", ":"))
