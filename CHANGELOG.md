@@ -23,6 +23,11 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `json-pretty` repairs well-known JSON mistakes before formatting - Jira/
+  Confluence markup, Markdown code fences, trailing commas, comments, single
+  and smart quotes, unquoted keys, Python literals, text before/after the
+  JSON - and lists every repair under `REPAIRED:`. `--strict` turns this
+  off. See issue #95.
 - `json-pretty` explains invalid JSON: an upper-case `ERROR:` line (easy to
   spot in the console), the line and column with a `^` marker, and a likely
   cause for common mistakes (Jira/Confluence markup, single quotes, trailing

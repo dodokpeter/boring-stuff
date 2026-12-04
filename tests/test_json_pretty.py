@@ -63,9 +63,10 @@ JIRA = (
 
 
 def fail(clipboard, capsys, text):
+    # --strict: these test the explanation, not the repairs (issue #95)
     clipboard["value"] = text
     with pytest.raises(SystemExit) as exc_info:
-        json_pretty.main([])
+        json_pretty.main(["--strict"])
     assert exc_info.value.code != 0
     assert clipboard["value"] == text  # untouched
     return capsys.readouterr().out
@@ -145,7 +146,7 @@ def test_minify_reports_errors_the_same_way(clipboard, capsys):
     clipboard["value"] = "{'a': 1}"
 
     with pytest.raises(SystemExit):
-        json_pretty.main(["-m"])
+        json_pretty.main(["-m", "--strict"])
 
     out = capsys.readouterr().out
     assert out.startswith("ERROR:") and "Single quotes" in out
