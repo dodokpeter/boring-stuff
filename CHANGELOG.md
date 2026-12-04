@@ -23,6 +23,11 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `json-pretty` explains invalid JSON: an upper-case `ERROR:` line (easy to
+  spot in the console), the line and column with a `^` marker, and a likely
+  cause for common mistakes (Jira/Confluence markup, single quotes, trailing
+  commas, comments, unquoted keys, Python literals, extra text). See issue
+  #93.
 - `summarizator` summarizes several files into one combined summary:
   `summarizator <file> <file> ...` skips (and lists) unsupported, missing and
   text-less files, summarizes each file, then combines them into

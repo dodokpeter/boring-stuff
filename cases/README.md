@@ -155,8 +155,13 @@ Run command:
     json-pretty            (pretty-print, 2-space indent)
     json-pretty --minify   (minify)
 
-If the clipboard isn't valid JSON, or is empty, prints a message and exits
-non-zero without touching the clipboard.
+If the clipboard isn't valid JSON, or is empty, it prints an upper-case
+`ERROR:` message and exits non-zero without touching the clipboard. For
+invalid JSON the message shows the line and column with a `^` marker under
+the problem, and a likely cause where it recognizes one: Jira/Confluence
+markup (`{{ ... }}`, `\{`), single quotes, a trailing comma, comments,
+unquoted keys, Python's `True`/`False`/`None`, or extra text before or after
+the JSON. See issue #93.
 
 #### Noop
 Does nothing and exits `0`, ignoring any arguments; `noop --fail` writes a
