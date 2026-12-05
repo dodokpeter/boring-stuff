@@ -1,10 +1,28 @@
+# The single config file, ~/.boring-stuff/BoringStuff.yml. Read and written
+# with ruamel.yaml in round-trip mode, so comments, key order and blank lines
+# survive every write - from a command persisting a prompted value, from
+# Boring admin, or from a hand edit (issue #97). Which keys exist, with their
+# defaults and checks, is in core/configuration/settings.py.
+
+import io
+import os
+import tempfile
 from pathlib import Path
 
-import yaml
+from ruamel.yaml import YAML
+from ruamel.yaml.comments import CommentedMap
 
 from core.console.inputs import ask_string_value
 
 DEFAULT_CONFIG_NAME = "BoringStuff.yml"
+
+
+def yaml_handler():
+    yaml = YAML(typ="rt")
+    yaml.preserve_quotes = True
+    yaml.width = 4096  # never wrap long values such as paths and URLs
+    yaml.indent(mapping=2, sequence=2, offset=0)  # the layout PyYAML wrote
+    return yaml
 
 
 class MissingConfigError(Exception):
@@ -27,17 +45,39 @@ def create_config_path(config_name):
     return config_path
 
 
-# return type is dictionary f.e.: prime_service['rest']['url']
 def load_config(config_name):
+    """The config as a dict (a ruamel CommentedMap, which also carries the
+    file's comments), e.g. config['wallpaper']['directory']. Pass it back to
+    save_config() to keep the comments."""
     config_path = create_config_path(config_name)
     with open(config_path, "r", encoding="utf-8") as yaml_file:
-        return yaml.safe_load(yaml_file) or {}
+        data = yaml_handler().load(yaml_file)
+    return CommentedMap() if data is None else data
+
+
+def write_atomically(path, text):
+    """Write to a temporary file beside `path`, then replace `path` with it,
+    so a crash mid-write never leaves a half-written config."""
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def dump_yaml(obj):
+    stream = io.StringIO()
+    yaml_handler().dump(obj, stream)
+    return stream.getvalue()
 
 
 def save_config(config_name, obj):
-    config_path = create_config_path(config_name)
-    with open(config_path, "w", encoding="utf-8") as yaml_file:
-        return yaml.dump(obj, yaml_file)
+    """Write `obj` - ideally the object load_config() returned, so its
+    comments are kept - atomically."""
+    write_atomically(create_config_path(config_name), dump_yaml(obj))
 
 
 def load_config_value(config_name, message, default, *config_keys, validate=None):

@@ -39,7 +39,6 @@
 # trigger-sync in run_scheduled() to "fix" the task on every single run.
 
 import argparse
-import re
 import subprocess
 import sys
 from datetime import datetime
@@ -47,35 +46,26 @@ from pathlib import Path
 
 from cases.devs.batch import process_queue_file
 from core.cloud import load_cloud_folder
+from core.configuration.settings import check_schedule_time, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
 
 TASK_NAME = "BoringStuffBatch"
-DEFAULT_SCHEDULE_TIME = "03:00:00"
+SCHEDULE_TIME = setting("batch.scheduleTime")
+DEFAULT_SCHEDULE_TIME = SCHEDULE_TIME.default
 SCRIPT_PATH = Path(__file__).resolve()
 PYTHONW_PATH = Path(sys.executable).resolve().with_name("pythonw.exe")
 
-TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d):00$")
 
-
-def validate_schedule_time(value):
-    """Raise ValueError unless `value` is a 24-hour HH:MM:00 string -
-    seconds must be "00" (see module docstring) - used to reject a bad
-    answer before it gets persisted to config or handed to schtasks."""
-    if not TIME_PATTERN.match(value):
-        raise ValueError(
-            f"'{value}' must be 24-hour HH:MM:SS with seconds \"00\" "
-            "(e.g. 03:00:00 or 21:00:00) - Windows Task Scheduler has no finer precision."
-        )
+validate_schedule_time = check_schedule_time  # see core/configuration/settings.py
 
 
 def load_schedule_time():
     return load_config_value(
         None,
         "Daily batch time (HH:MM:SS)",
-        DEFAULT_SCHEDULE_TIME,
-        "batch",
-        "scheduleTime",
-        validate=validate_schedule_time,
+        SCHEDULE_TIME.default,
+        *SCHEDULE_TIME.path,
+        validate=SCHEDULE_TIME.validate,
     )
 
 

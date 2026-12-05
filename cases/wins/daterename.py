@@ -26,11 +26,12 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from core.configuration.settings import read, setting
 from core.configuration.user_conf import load_config
 from core.files import unique_path
 from core.stats import record_usage
 
-DEFAULT_FORMAT = "%Y-%m-%d_%H-%M-%S"
+DEFAULT_FORMAT = setting("daterename.format").default
 
 # Windows Explorer housekeeping files - renaming them would break the
 # folder's view settings / thumbnail cache.
@@ -48,8 +49,7 @@ SOURCE_EXIF = "exif"
 def load_format():
     """daterename.format is an optional preference - a missing key just
     falls back to DEFAULT_FORMAT instead of being prompted for."""
-    config = load_config(None)
-    return (config.get("daterename") or {}).get("format", DEFAULT_FORMAT)
+    return read(load_config(None), "daterename.format")
 
 
 def has_date_prefix(name, date_format):

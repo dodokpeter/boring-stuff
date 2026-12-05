@@ -1,0 +1,293 @@
+# The registry of every key in ~/.boring-stuff/BoringStuff.yml that the
+# code reads: its type, code default, label, description, the commands that
+# use it and the check for a value. Commands take their defaults and checks
+# from here, so each exists in one place only, and Boring admin (issue #98)
+# builds its window from this list. See issue #97.
+#
+# A setting with default=None is required: the command asks for it on first
+# use (load_config_value) and saves the answer.
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+TEXT = "text"
+NUMBER = "number"
+CHOICE_OR_TEXT = "choice_or_text"
+FOLDER = "folder"
+URL = "url"
+TIME = "time"
+DATE_FORMAT = "date_format"
+URL_GROUPS = "url_groups"
+
+
+# --- checks: each raises ValueError with a message for the user ----------------
+
+
+def check_existing_folder(value):
+    if not Path(str(value)).is_dir():
+        raise ValueError(f"'{value}' is not an accessible directory.")
+
+
+def check_folder_with_files(value):
+    directory = Path(str(value))
+    if not directory.is_dir():
+        raise ValueError(f"'{value}' is not a directory.")
+    if not any(directory.iterdir()):
+        raise ValueError(f"'{value}' is empty - add some pictures to it first.")
+
+
+def check_not_empty(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("The value must not be empty.")
+
+
+def check_folder_name(value):
+    if not value or not isinstance(value, str) or "/" in value or "\\" in value:
+        raise ValueError(f"'{value}' must be a plain folder name, not a path.")
+
+
+def check_positive_whole_number(value):
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        raise ValueError(f"'{value}' is not a positive whole number.")
+
+
+TIME_PATTERN = re.compile(r"^([01]\d|2[0-3]):([0-5]\d):00$")
+
+
+def check_schedule_time(value):
+    """24-hour HH:MM:SS with seconds "00" - Windows Task Scheduler has no
+    finer precision (see batch_schedule.py)."""
+    if not isinstance(value, str) or not TIME_PATTERN.match(value):
+        raise ValueError(
+            f"'{value}' must be 24-hour HH:MM:SS with seconds \"00\" "
+            "(e.g. 03:00:00 or 21:00:00) - Windows Task Scheduler has no finer precision."
+        )
+
+
+INVALID_NAME_CHARS = re.compile(r'[\\/:*?"<>|]')
+
+
+def check_date_format(value):
+    """A strftime format that produces a usable piece of a file name."""
+    check_not_empty(value)
+    try:
+        sample = datetime(2026, 12, 5, 14, 3, 27).strftime(value)
+    except ValueError as error:
+        raise ValueError(f"'{value}' is not a valid date format ({error}).") from error
+    if sample == value or "%" not in value:
+        raise ValueError(f"'{value}' contains no date codes such as %Y or %d.")
+    if INVALID_NAME_CHARS.search(sample):
+        raise ValueError(f"'{value}' produces '{sample}', which can't be part of a file name.")
+
+
+def check_url(value):
+    if not isinstance(value, str) or not re.match(r"^https?://\S+$", value.strip()):
+        raise ValueError(f"'{value}' is not an http(s) URL.")
+
+
+def check_url_groups(value):
+    if not isinstance(value, dict) or not value:
+        raise ValueError("Expected at least one group of URLs.")
+    for group, urls in value.items():
+        if not isinstance(urls, list) or not urls:
+            raise ValueError(f"Group '{group}' has no URLs.")
+        for url in urls:
+            check_url(url)
+
+
+# --- the registry --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Setting:
+    key: str  # dotted path, e.g. "summarizator.maxParts"
+    type: str
+    default: object
+    label: str
+    description: str
+    commands: tuple
+    check: object = None
+    choices: tuple = ()
+    minimum: int = None
+    path: tuple = field(init=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "path", tuple(self.key.split(".")))
+
+    @property
+    def required(self):
+        return self.default is None
+
+    def validate(self, value):
+        """Raise ValueError if `value` isn't valid for this setting."""
+        if self.check is not None:
+            self.check(value)
+
+
+DEFAULT_URL_GROUPS = {
+    "init": [
+        "https://mail.google.com",
+        "https://calendar.google.com",
+        "https://translate.google.com",
+    ],
+    "s": [
+        "https://facebook.com",
+        "https://twitter.com",
+        "https://linkedin.com",
+        "https://pinterest.com",
+        "https://azet.sk",
+    ],
+    "n": [
+        "https://hnonline.sk",
+        "https://aktuality.sk",
+        "https://sport.aktuality.sk",
+    ],
+}
+
+SETTINGS = (
+    Setting(
+        "cloud.folder",
+        FOLDER,
+        None,
+        "Cloud folder root",
+        "Your Google Drive / OneDrive folder (e.g. the Google Drive for Desktop mount).",
+        ("move-to", "shared-drive", "yt", "batch"),
+        check_existing_folder,
+    ),
+    Setting(
+        "cloud.share",
+        TEXT,
+        "share",
+        "Share subfolder",
+        "Subfolder of the cloud folder for 'Move to share'.",
+        ("move-to", "shared-drive"),
+        check_not_empty,
+    ),
+    Setting(
+        "cloud.output",
+        TEXT,
+        "output",
+        "Output subfolder",
+        "Subfolder of the cloud folder for 'Move to output' and yt -c.",
+        ("move-to", "yt"),
+        check_not_empty,
+    ),
+    Setting(
+        "summarizator.language",
+        CHOICE_OR_TEXT,
+        "document",
+        "Summary language",
+        "'document' = the document's own language; otherwise a language name.",
+        ("summarizator",),
+        check_not_empty,
+        choices=("document", "slovak", "english", "czech", "german"),
+    ),
+    Setting(
+        "summarizator.maxParts",
+        NUMBER,
+        50,
+        "Maximum parts",
+        "A document that needs more parts is refused before anything is sent to Claude.",
+        ("summarizator",),
+        check_positive_whole_number,
+        minimum=1,
+    ),
+    Setting(
+        "wallpaper.directory",
+        FOLDER,
+        None,
+        "Wallpaper folder",
+        "The folder background picks a random picture from.",
+        ("background",),
+        check_folder_with_files,
+    ),
+    Setting(
+        "splitfiles.minutes",
+        NUMBER,
+        30,
+        "Video part length (minutes)",
+        "Default part length when splitting an .mp4.",
+        ("splitfiles",),
+        check_positive_whole_number,
+        minimum=1,
+    ),
+    Setting(
+        "splitfiles.pdf_pages_per_part",
+        NUMBER,
+        10,
+        "PDF pages per part",
+        "Default number of pages per part when splitting a .pdf.",
+        ("splitfiles",),
+        check_positive_whole_number,
+        minimum=1,
+    ),
+    Setting(
+        "daterename.format",
+        DATE_FORMAT,
+        "%Y-%m-%d_%H-%M-%S",
+        "Date format in file names",
+        "The date put in front of a renamed file's name (Python strftime codes).",
+        ("daterename",),
+        check_date_format,
+    ),
+    Setting(
+        "outlook.dropFolderName",
+        TEXT,
+        "emails-to-process",
+        "E-mail drop folder",
+        "Folder inside ~/.boring-stuff where .msg files wait to be processed.",
+        ("email-extract",),
+        check_folder_name,
+    ),
+    Setting(
+        "batch.scheduleTime",
+        TIME,
+        "03:00:00",
+        "Daily batch time",
+        "When Windows Task Scheduler runs the daily batch (HH:MM:00).",
+        ("batch-schedule",),
+        check_schedule_time,
+    ),
+    Setting(
+        "pinterest.randomBoard",
+        URL,
+        None,
+        "Pinterest board RSS",
+        "RSS feed of the board pinterest picks a random pin from.",
+        ("pinterest",),
+        check_url,
+    ),
+    Setting(
+        "openwebs",
+        URL_GROUPS,
+        DEFAULT_URL_GROUPS,
+        "Site groups",
+        "openwebs <group> opens the group's sites; without a group, all of them.",
+        ("openwebs",),
+        check_url_groups,
+    ),
+)
+
+BY_KEY = {setting.key: setting for setting in SETTINGS}
+
+
+def setting(key):
+    """The registered setting `key` - a KeyError for a key the registry
+    doesn't know, so a typo can't silently read nothing."""
+    try:
+        return BY_KEY[key]
+    except KeyError:
+        raise KeyError(f"'{key}' is not in the settings registry (core/configuration/settings.py).") from None
+
+
+def read(config, key):
+    """The value of `key` in a loaded config, or the setting's default if
+    it's missing (never prompted for, never written back)."""
+    node = config
+    for part in setting(key).path:
+        if not isinstance(node, dict) or part not in node or node[part] is None:
+            return setting(key).default
+        node = node[part]
+    return node

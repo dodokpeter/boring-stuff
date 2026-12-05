@@ -36,28 +36,28 @@ import subprocess
 import sys
 from pathlib import Path
 
+from core.configuration.settings import read, setting
 from core.configuration.user_conf import load_config
 from core.stats import record_usage
 
-DEFAULT_MINUTES = 30
+DEFAULT_MINUTES = setting("splitfiles.minutes").default
 MIN_PART_MINUTES = 5
-DEFAULT_PDF_PAGES = 10
+DEFAULT_PDF_PAGES = setting("splitfiles.pdf_pages_per_part").default
 
 
-def load_splitfiles_setting(key, default):
+def load_splitfiles_setting(key):
     """splitfiles.* settings are optional preferences (like openwebs's
-    groups) - a missing key just falls back to `default` instead of being
+    groups) - a missing key just falls back to its default instead of being
     prompted for and persisted."""
-    config = load_config(None)
-    return (config.get("splitfiles") or {}).get(key, default)
+    return read(load_config(None), key)
 
 
 def load_default_minutes():
-    return load_splitfiles_setting("minutes", DEFAULT_MINUTES)
+    return load_splitfiles_setting("splitfiles.minutes")
 
 
 def load_default_pdf_pages():
-    return load_splitfiles_setting("pdf_pages_per_part", DEFAULT_PDF_PAGES)
+    return load_splitfiles_setting("splitfiles.pdf_pages_per_part")
 
 
 def prompt_for_positive_int(question, default, unit):

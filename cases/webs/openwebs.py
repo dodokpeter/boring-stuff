@@ -15,28 +15,11 @@
 import argparse
 import webbrowser
 
+from core.configuration.settings import read, setting
 from core.configuration.user_conf import load_config
 from core.stats import record_usage
 
-DEFAULT_GROUPS = {
-    "init": [
-        "https://mail.google.com",
-        "https://calendar.google.com",
-        "https://translate.google.com",
-    ],
-    "s": [
-        "https://facebook.com",
-        "https://twitter.com",
-        "https://linkedin.com",
-        "https://pinterest.com",
-        "https://azet.sk",
-    ],
-    "n": [
-        "https://hnonline.sk",
-        "https://aktuality.sk",
-        "https://sport.aktuality.sk",
-    ],
-}
+DEFAULT_GROUPS = setting("openwebs").default
 
 
 def main(argv=None):
@@ -45,8 +28,7 @@ def main(argv=None):
     parser.add_argument("tags", nargs="*", help="only open these groups (default: every group)")
     args = parser.parse_args(argv)
 
-    config = load_config(None)
-    groups = config.get("openwebs") or DEFAULT_GROUPS
+    groups = read(load_config(None), "openwebs") or DEFAULT_GROUPS
 
     tags = args.tags or list(groups)
     for tag in tags:

@@ -192,6 +192,11 @@ not backfilled here.
   `windows-latest`, so the Windows-only code actually gets exercised.
 
 ### Changed
+- The config file (`~/.boring-stuff/BoringStuff.yml`) keeps its comments,
+  key order and blank lines when a command saves a value - it's now read and
+  written with `ruamel.yaml` (replaces PyYAML - run `uv sync`), atomically.
+  All config keys, with their defaults and checks, are listed in one
+  registry, `core/configuration/settings.py`. See issue #97.
 - `email-extract` prints full folder paths: the drop, output and processed
   folders at the start, where a given `.msg` was moved from and to, where
   each processed `.msg` ended up, and the output folder at the end (#90).

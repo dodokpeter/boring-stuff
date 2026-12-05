@@ -65,6 +65,7 @@ from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
 
+from core.configuration.settings import read, setting
 from core.configuration.user_conf import create_config_path, load_config
 from core.files import unique_path
 from core.stats import record_usage
@@ -72,8 +73,8 @@ from core.stats import record_usage
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 AGENT_NAME = "summarizator"
 
-DEFAULT_LANGUAGE = "document"
-DEFAULT_MAX_PARTS = 50
+DEFAULT_LANGUAGE = setting("summarizator.language").default
+DEFAULT_MAX_PARTS = setting("summarizator.maxParts").default
 
 # Characters of document text per Claude call - roughly 25k tokens, well
 # inside the context window, leaving room for the instructions and reply.
@@ -109,16 +110,16 @@ def load_settings():
     """Return (language, max_parts). Every key has a code default; a missing
     key or section is never prompted for or written back, and an invalid
     maxParts only warns."""
-    section = load_config(None).get("summarizator") or {}
-    if not isinstance(section, dict):
-        section = {}
+    config = load_config(None)
 
-    language = section.get("language") or DEFAULT_LANGUAGE
+    language = read(config, "summarizator.language") or DEFAULT_LANGUAGE
     if not isinstance(language, str):
         language = DEFAULT_LANGUAGE
 
-    max_parts = section.get("maxParts", DEFAULT_MAX_PARTS)
-    if isinstance(max_parts, bool) or not isinstance(max_parts, int) or max_parts <= 0:
+    max_parts = read(config, "summarizator.maxParts")
+    try:
+        setting("summarizator.maxParts").validate(max_parts)
+    except ValueError:
         print(
             f"Warning: summarizator.maxParts '{max_parts}' is not a positive whole number - using {DEFAULT_MAX_PARTS}."
         )

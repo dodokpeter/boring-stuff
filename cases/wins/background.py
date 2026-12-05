@@ -21,6 +21,7 @@ from pathlib import Path
 
 from PIL import Image, ImageColor
 
+from core.configuration.settings import check_folder_with_files, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
 from core.stats import record_usage
 
@@ -117,16 +118,8 @@ def set_solid_color_background(rgb):
     apply_wallpaper(str(BACKGROUND_COLOR_IMAGE))
 
 
-def validate_wallpaper_directory(value):
-    """Raise ValueError with a clear message if `value` isn't a usable
-    wallpaper directory - used to reject a bad answer before it gets
-    persisted to config (a typo'd or empty directory would otherwise only
-    fail later, inside set_random_picture_background)."""
-    directory = Path(value)
-    if not directory.is_dir():
-        raise ValueError(f"'{value}' is not a directory.")
-    if not any(directory.iterdir()):
-        raise ValueError(f"'{value}' is empty - add some pictures to it first.")
+WALLPAPER_DIRECTORY = setting("wallpaper.directory")
+validate_wallpaper_directory = check_folder_with_files  # see core/configuration/settings.py
 
 
 def set_random_picture_background(directory):
@@ -167,10 +160,9 @@ def main(argv=None):
         directory = load_config_value(
             None,
             "Wallpaper directory",
-            None,
-            "wallpaper",
-            "directory",
-            validate=validate_wallpaper_directory,
+            WALLPAPER_DIRECTORY.default,
+            *WALLPAPER_DIRECTORY.path,
+            validate=WALLPAPER_DIRECTORY.validate,
         )
     except MissingConfigError as e:
         print(e)
