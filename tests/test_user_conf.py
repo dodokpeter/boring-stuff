@@ -116,3 +116,101 @@ def test_load_config_value_wraps_keyboard_interrupt(monkeypatch):
 
     with pytest.raises(user_conf.MissingConfigError):
         user_conf.load_config_value(None, "Value?", None, "key")
+
+
+# --- round trip: comments, order and blank lines survive (issue #97) ------------
+
+COMMENTED = """# Boring config - my notes
+app: boring-stuff
+
+summarizator:
+  # Slovak summaries for work
+  language: slovak
+  maxParts: 80   # books can take 70 parts
+
+wallpaper:
+  directory: C:\\Users\\me\\Pictures   # the NAS copy
+openwebs:
+  init:
+  - https://mail.google.com
+  - https://calendar.google.com
+"""
+
+
+def write_config(isolated_home, text):
+    config_dir = isolated_home / ".boring-stuff"
+    config_dir.mkdir(exist_ok=True)
+    path = config_dir / "BoringStuff.yml"
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_unchanged_config_is_written_back_byte_for_byte(isolated_home):
+    path = write_config(isolated_home, COMMENTED)
+
+    user_conf.save_config(None, user_conf.load_config(None))
+
+    assert path.read_text(encoding="utf-8") == COMMENTED
+
+
+def test_changing_a_value_keeps_every_comment_order_and_blank_line(isolated_home):
+    path = write_config(isolated_home, COMMENTED)
+    config = user_conf.load_config(None)
+
+    config["summarizator"]["maxParts"] = 90
+    user_conf.save_config(None, config)
+
+    assert path.read_text(encoding="utf-8") == COMMENTED.replace("maxParts: 80 ", "maxParts: 90 ")
+
+
+def test_a_prompted_value_is_persisted_without_losing_comments(isolated_home, monkeypatch):
+    path = write_config(isolated_home, COMMENTED)
+    monkeypatch.setattr(user_conf, "ask_string_value", lambda message, default: "https://x.example/feed.rss")
+
+    user_conf.load_config_value(None, "Board?", None, "pinterest", "randomBoard")
+
+    text = path.read_text(encoding="utf-8")
+    assert text.startswith(COMMENTED)
+    assert text[len(COMMENTED) :] == "pinterest:\n  randomBoard: https://x.example/feed.rss\n"
+
+
+def test_the_generated_default_file_keeps_its_header_comment(isolated_home, monkeypatch):
+    monkeypatch.setattr(user_conf, "ask_string_value", lambda message, default: "x")
+
+    user_conf.load_config_value(None, "Value?", None, "key")
+
+    text = user_conf.create_config_path(None).read_text(encoding="utf-8")
+    assert text == "# This is config file: BoringStuff.yml\napp: boring-stuff\nkey: x\n"
+
+
+def test_long_values_are_never_wrapped(isolated_home):
+    long_path = "C:\\" + "\\".join(["folder"] * 40)
+    user_conf.save_config(None, {"wallpaper": {"directory": long_path}})
+
+    assert user_conf.load_config(None)["wallpaper"]["directory"] == long_path
+    assert len(user_conf.create_config_path(None).read_text(encoding="utf-8").splitlines()) == 2
+
+
+def test_a_failed_write_leaves_the_old_file_and_no_temporary_file(isolated_home, monkeypatch):
+    path = write_config(isolated_home, COMMENTED)
+
+    def locked(*args):
+        raise OSError("locked")
+
+    monkeypatch.setattr(user_conf.os, "replace", locked)
+
+    with pytest.raises(OSError):
+        user_conf.save_config(None, {"a": 1})
+
+    assert path.read_text(encoding="utf-8") == COMMENTED
+    assert [p.name for p in path.parent.iterdir()] == ["BoringStuff.yml"]
+
+
+def test_loaded_config_behaves_like_a_dict(isolated_home):
+    write_config(isolated_home, COMMENTED)
+
+    config = user_conf.load_config(None)
+
+    assert isinstance(config, dict)
+    assert config["summarizator"] == {"language": "slovak", "maxParts": 80}
+    assert config.get("missing") is None

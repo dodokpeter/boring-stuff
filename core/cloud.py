@@ -6,18 +6,15 @@
 
 from pathlib import Path
 
+from core.configuration.settings import check_existing_folder, setting
 from core.configuration.user_conf import load_config_value
 
-DEFAULT_SHARE_SUBFOLDER_NAME = "share"
-DEFAULT_OUTPUT_SUBFOLDER_NAME = "output"
+DEFAULT_SHARE_SUBFOLDER_NAME = setting("cloud.share").default
+DEFAULT_OUTPUT_SUBFOLDER_NAME = setting("cloud.output").default
 
+CLOUD_FOLDER = setting("cloud.folder")
 
-def validate_cloud_folder(value):
-    """Raise ValueError with a clear message if `value` isn't an accessible
-    directory - used to reject a bad answer before it gets persisted to
-    config."""
-    if not Path(value).is_dir():
-        raise ValueError(f"'{value}' is not an accessible directory.")
+validate_cloud_folder = check_existing_folder  # see core/configuration/settings.py
 
 
 def load_cloud_folder():
@@ -26,10 +23,9 @@ def load_cloud_folder():
         load_config_value(
             None,
             "Cloud folder root (e.g. your Google Drive mount path)",
-            None,
-            "cloud",
-            "folder",
-            validate=validate_cloud_folder,
+            CLOUD_FOLDER.default,
+            *CLOUD_FOLDER.path,
+            validate=CLOUD_FOLDER.validate,
         )
     )
 
@@ -37,4 +33,4 @@ def load_cloud_folder():
 def load_cloud_subfolder_name(key, default):
     """Prompt for (and persist) cloud.<key> - e.g. "share"/"output" - with a
     working default, so hitting Enter just accepts it."""
-    return load_config_value(None, f"Cloud '{key}' subfolder name", default, "cloud", key)
+    return load_config_value(None, f"Cloud '{key}' subfolder name", default, *setting(f"cloud.{key}").path)

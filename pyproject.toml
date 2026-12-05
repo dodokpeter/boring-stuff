@@ -8,7 +8,6 @@ version = "0.1.0"
 # installed - a real failure mode hit on a fresh machine, not theoretical.
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "pyyaml",
     "openpyxl",
     "requests>=2.34.2",
     "yt-dlp[build-in-js-interpreter,javascript]>=2026.3.17",
@@ -23,6 +22,7 @@ dependencies = [
     "python-docx>=1.2.0",
     "striprtf>=0.0.35",
     "python-pptx>=1.0.2",
+    "ruamel-yaml>=0.19.1",
 ]
 
 [project.scripts]

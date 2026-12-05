@@ -9,6 +9,7 @@ from xml.parsers.expat import ExpatError
 import requests
 import xmltodict
 
+from core.configuration.settings import setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
 from core.stats import record_usage
 
@@ -16,7 +17,8 @@ from core.stats import record_usage
 def main():
     record_usage("pinterest")
     try:
-        url = load_config_value(None, "Pinterest board RSS URL", None, "pinterest", "randomBoard")
+        board = setting("pinterest.randomBoard")
+        url = load_config_value(None, "Pinterest board RSS URL", board.default, *board.path)
     except MissingConfigError as e:
         print(e)
         sys.exit(1)
