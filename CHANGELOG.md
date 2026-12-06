@@ -23,6 +23,12 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `boring-admin` - a window (customtkinter) for editing
+  `BoringStuff.yml`: one section per command built from the settings
+  registry, a control per type, defaults and reset, checks as you type,
+  notes kept as YAML comments, unknown keys editable under Other, a `.bak`
+  of the previous file and a warning when another program changed it. New
+  dependency `customtkinter` - run `uv sync`. See issue #98.
 - `json-pretty` repairs well-known JSON mistakes before formatting - Jira/
   Confluence markup, Markdown code fences, trailing commas, comments, single
   and smart quotes, unquoted keys, Python literals, text before/after the

@@ -1,0 +1,52 @@
+# Smoke test of the Boring admin window (issue #98): it opens on a config,
+# shows every section and saves an edit. Skipped where Tk can't open a window
+# (e.g. a Linux CI runner without a display).
+
+import pytest
+
+tkinter = pytest.importorskip("tkinter")
+ctk = pytest.importorskip("customtkinter")
+
+from cases.devs.boring_admin.app import AdminApp, Card  # noqa: E402
+from cases.devs.boring_admin.model import ConfigModel  # noqa: E402
+
+
+@pytest.fixture
+def app(tmp_path):
+    config = tmp_path / "BoringStuff.yml"
+    config.write_text("summarizator:\n  maxParts: 80\nme:\n  name: Peter\n", encoding="utf-8")
+    try:
+        window = AdminApp(ConfigModel(config))
+    except tkinter.TclError as error:  # no display / no Tk
+        pytest.skip(f"can't open a Tk window here: {error}")
+    window.withdraw()
+    yield window
+    window.destroy()
+
+
+def cards(app):
+    return [child for child in app.main.winfo_children() if isinstance(child, Card)]
+
+
+def test_every_section_renders(app):
+    for section in app.model.sections():
+        app.select(section)
+        app.update_idletasks()
+        assert cards(app), section
+
+
+def test_search_shows_matching_cards(app):
+    app.search.insert(0, "maxparts")
+    app.render()
+
+    assert [card.entry.key for card in cards(app)] == ["summarizator.maxParts"]
+
+
+def test_an_edit_is_saved(app):
+    app.select("Summarizator")
+    card = next(c for c in cards(app) if c.entry.key == "summarizator.maxParts")
+    card.step(1)
+
+    assert app.model.value("summarizator.maxParts") == 81
+    app.save()
+    assert "maxParts: 81" in app.model.path.read_text(encoding="utf-8")
