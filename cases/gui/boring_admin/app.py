@@ -13,7 +13,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from cases.devs.boring_admin.model import (
+from cases.gui.boring_admin.model import (
     BACKUP_SUFFIX,
     OTHER,
     ConfigModel,

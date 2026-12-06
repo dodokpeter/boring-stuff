@@ -7,8 +7,8 @@ import pytest
 tkinter = pytest.importorskip("tkinter")
 ctk = pytest.importorskip("customtkinter")
 
-from cases.devs.boring_admin.app import AdminApp, Card  # noqa: E402
-from cases.devs.boring_admin.model import ConfigModel  # noqa: E402
+from cases.gui.boring_admin.app import AdminApp, Card  # noqa: E402
+from cases.gui.boring_admin.model import ConfigModel  # noqa: E402
 
 
 @pytest.fixture

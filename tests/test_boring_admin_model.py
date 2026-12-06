@@ -5,7 +5,7 @@
 
 import pytest
 
-from cases.devs.boring_admin.model import (
+from cases.gui.boring_admin.model import (
     OTHER,
     ConfigModel,
     ExternalChangeError,
