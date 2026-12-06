@@ -91,6 +91,8 @@ def check_url_groups(value):
     if not isinstance(value, dict) or not value:
         raise ValueError("Expected at least one group of URLs.")
     for group, urls in value.items():
+        if not str(group).strip():
+            raise ValueError("A group has no name.")
         if not isinstance(urls, list) or not urls:
             raise ValueError(f"Group '{group}' has no URLs.")
         for url in urls:

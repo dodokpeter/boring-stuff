@@ -328,6 +328,43 @@ Not available as a command yet - [git/gitConfig.py](git/gitConfig.py) is
 currently just a stub for per-repo git config management. See
 [TODO.md](../TODO.md) for the planned scope.
 
+### cases/gui
+
+#### Boring-admin
+A window for editing `~/.boring-stuff/BoringStuff.yml` instead of the raw
+YAML (customtkinter: light/dark/system theme, rounded controls).
+
+Run command:
+
+    boring-admin
+
+- One section per command (Cloud, Summarizator, Wallpaper, ...) built from
+  the settings registry (`core/configuration/settings.py`): each setting
+  shows its label, key, description, the commands that use it and a control
+  for its type - a folder gets **Browse...**, a number **-**/**+**, a URL
+  **Open**, a date format a live file-name preview, `openwebs` one row per
+  group, the summary language a list (document/slovak/english/czech/german)
+  that also takes any other language.
+- A setting that isn't in the file shows its default and is tagged
+  `default`; **Reset to default** removes the key from the file again.
+- Keys the registry doesn't know are under **Other** - they can be edited,
+  not added or deleted. Lists and yes/no values there are shown read-only.
+- **Notes** are YAML comments: the comment above a key (or at the end of
+  its line) is shown under it and can be edited, and is written back as a
+  comment above the key. Comments elsewhere in the file are kept as they
+  are.
+- Values are checked as you type (red border and message); a changed
+  invalid value blocks **Save** (Ctrl+S). A value that was already in the
+  file - a folder on a disconnected drive - is flagged but doesn't block
+  saving other changes.
+- Saving keeps the previous file as `BoringStuff.yml.bak` (the last one
+  only) and writes atomically. If another program changed the file since it
+  was opened, Boring admin asks whether to overwrite it or reload.
+- **Search** finds settings by label, key or description; **Open YAML**
+  opens the file itself, **Reload** re-reads it.
+
+See issue #98.
+
 ### cases/maps
 
 #### Mapit

@@ -1,0 +1,433 @@
+#! python3
+# boring-admin - a window to edit ~/.boring-stuff/BoringStuff.yml: every
+# registered setting by section, with its description, default and check,
+# and the YAML comments shown as editable notes (issue #98). The logic is in
+# model.py; this module is only the customtkinter widgets.
+
+import os
+import tkinter
+import webbrowser
+from datetime import datetime
+from pathlib import Path
+from tkinter import filedialog, messagebox
+
+import customtkinter as ctk
+
+from cases.gui.boring_admin.model import (
+    BACKUP_SUFFIX,
+    OTHER,
+    ConfigModel,
+    ExternalChangeError,
+    InvalidValuesError,
+)
+from core.configuration import settings as registry
+from core.icon import generate_icon
+from core.stats import record_usage
+
+ICON_PATH = Path.home() / ".boring-stuff" / "boring.ico"
+CHANGED = "#e0115f"
+INVALID = "#e5484d"
+NOTE_GREEN = ("#3d6b1f", "#9cc26b")
+MUTED = ("gray40", "gray65")
+APPEARANCE = {"Light": "light", "Dark": "dark", "System": "system"}
+
+
+class Card(ctk.CTkFrame):
+    """One setting: label, key, tags, description, its control, the error,
+    the note and "Reset to default"."""
+
+    def __init__(self, master, app, entry):
+        super().__init__(master, corner_radius=8, border_width=2, border_color=("gray85", "gray20"))
+        self.app, self.entry, self.model = app, entry, app.model
+        self.grid_columnconfigure(0, weight=1)
+
+        head = ctk.CTkFrame(self, fg_color="transparent")
+        head.grid(row=0, column=0, sticky="ew", padx=14, pady=(10, 0))
+        ctk.CTkLabel(head, text=entry.label, font=ctk.CTkFont(size=14, weight="bold")).pack(side="left")
+        ctk.CTkLabel(head, text=entry.key, text_color=MUTED, font=ctk.CTkFont(family="Consolas", size=12)).pack(
+            side="left", padx=(10, 0)
+        )
+        self.tags = ctk.CTkFrame(head, fg_color="transparent", width=1, height=1)  # an empty CTkFrame is 200px tall
+        self.tags.pack(side="left", padx=(8, 0))
+
+        ctk.CTkLabel(self, text=entry.description, text_color=MUTED, anchor="w", justify="left", wraplength=560).grid(
+            row=1, column=0, sticky="ew", padx=14
+        )
+
+        self.control = ctk.CTkFrame(self, fg_color="transparent")
+        self.control.grid(row=2, column=0, sticky="ew", padx=14, pady=(6, 0))
+        self.build_control()
+
+        self.message = ctk.CTkLabel(self, text="", text_color=INVALID, anchor="w", justify="left", wraplength=560)
+        self.message.grid(row=3, column=0, sticky="ew", padx=14)
+
+        bottom = ctk.CTkFrame(self, fg_color="transparent")
+        bottom.grid(row=4, column=0, sticky="ew", padx=14, pady=(2, 10))
+        self.note_box = None
+        self.note_frame = ctk.CTkFrame(bottom, fg_color="transparent")
+        self.note_frame.pack(side="left", fill="x", expand=True)
+        if self.model.note(entry.key):
+            self.show_note()
+        else:
+            ctk.CTkButton(
+                self.note_frame, text="+ Note", width=70, height=24, fg_color="transparent", border_width=1,
+                text_color=MUTED, command=self.show_note,
+            ).pack(side="left")  # fmt: skip
+        if entry.registered:
+            self.reset_button = ctk.CTkButton(bottom, text="Reset to default", width=120, height=24, command=self.reset)
+            self.reset_button.pack(side="right")
+        self.refresh()
+
+    # --- controls ---
+
+    def value_text(self):
+        value = self.model.value(self.entry.key)
+        return "" if value is None else str(value)
+
+    def build_control(self):
+        kind = self.entry.type
+        if kind == "readonly":
+            text = f"{self.model.value(self.entry.key)!r}  -  edit this one in the YAML file"
+            ctk.CTkLabel(self.control, text=text, text_color=MUTED, anchor="w").pack(fill="x")
+            return
+        if kind == registry.URL_GROUPS:
+            self.build_url_groups()
+            return
+        if kind == registry.CHOICE_OR_TEXT:
+            self.field = ctk.CTkComboBox(self.control, values=list(self.entry.setting.choices), command=self.typed)
+            self.field.set(self.value_text())
+            self.field.bind("<KeyRelease>", lambda _e: self.typed(self.field.get()))
+            self.field.pack(side="left", fill="x", expand=True)
+            return
+
+        default = self.entry.setting.default if self.entry.registered else None
+        self.field = ctk.CTkEntry(self.control, placeholder_text="" if default is None else str(default))
+        if self.model.is_set(self.entry.key):
+            self.field.insert(0, self.value_text())
+        self.field.bind("<KeyRelease>", lambda _e: self.typed(self.field.get()))
+        self.field.pack(side="left", fill="x", expand=True)
+
+        if kind == registry.NUMBER:
+            for text, step in (("-", -1), ("+", 1)):
+                ctk.CTkButton(self.control, text=text, width=32, command=lambda s=step: self.step(s)).pack(
+                    side="left", padx=(6, 0)
+                )
+        elif kind == registry.FOLDER:
+            ctk.CTkButton(self.control, text="Browse...", width=90, command=self.browse).pack(side="left", padx=(6, 0))
+        elif kind == registry.URL:
+            ctk.CTkButton(self.control, text="Open", width=70, command=self.open_url).pack(side="left", padx=(6, 0))
+        elif kind == registry.DATE_FORMAT:
+            self.preview = ctk.CTkLabel(self.control, text="", text_color=MUTED, width=230, anchor="w")
+            self.preview.pack(side="left", padx=(10, 0))
+
+    def build_url_groups(self):
+        self.groups = []
+        self.groups_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
+        self.groups_frame.pack(fill="x")
+        for name, urls in (self.model.value(self.entry.key) or {}).items():
+            self.add_group_row(name, urls)
+        ctk.CTkButton(self.control, text="+ Group", width=90, command=lambda: self.add_group_row("", [])).pack(
+            anchor="w", pady=(6, 0)
+        )
+
+    def add_group_row(self, name, urls):
+        row = ctk.CTkFrame(self.groups_frame, fg_color="transparent")
+        row.pack(fill="x", pady=3)
+        name_entry = ctk.CTkEntry(row, width=110, placeholder_text="group")
+        if name:
+            name_entry.insert(0, name)
+        name_entry.pack(side="left", anchor="n")
+        box = ctk.CTkTextbox(row, height=max(56, 20 * len(urls) + 12), wrap="none")
+        box.insert("1.0", "\n".join(urls))
+        box.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        record = (row, name_entry, box)
+        ctk.CTkButton(row, text="Remove", width=70, command=lambda: self.remove_group_row(record)).pack(
+            side="left", anchor="n", padx=(6, 0)
+        )
+        for widget in (name_entry, box):
+            widget.bind("<KeyRelease>", lambda _e: self.groups_changed())
+        self.groups.append(record)
+
+    def remove_group_row(self, record):
+        record[0].destroy()
+        self.groups.remove(record)
+        self.groups_changed()
+
+    def groups_changed(self):
+        value = {}
+        for _row, name_entry, box in self.groups:
+            urls = [line.strip() for line in box.get("1.0", "end-1c").splitlines() if line.strip()]
+            name = name_entry.get().strip()
+            if name or urls:
+                value[name] = urls
+        self.model.set_value(self.entry.key, value)
+        self.changed()
+
+    # --- events ---
+
+    def typed(self, text):
+        if text == "" and self.entry.registered:
+            self.model.reset(self.entry.key)  # an emptied field means "use the default"
+        else:
+            self.model.set_text(self.entry.key, text)
+        self.changed()
+
+    def step(self, delta):
+        current = self.model.value(self.entry.key)
+        base = current if isinstance(current, int) else (self.entry.setting.default or 0)
+        value = max(self.entry.setting.minimum or 0, base + delta)
+        self.field.delete(0, "end")
+        self.field.insert(0, str(value))
+        self.typed(str(value))
+
+    def browse(self):
+        start = self.field.get() or str(Path.home())
+        chosen = filedialog.askdirectory(initialdir=start if Path(start).is_dir() else str(Path.home()))
+        if chosen:
+            self.field.delete(0, "end")
+            self.field.insert(0, str(Path(chosen)))
+            self.typed(str(Path(chosen)))
+
+    def open_url(self):
+        url = self.field.get().strip()
+        if url.startswith(("http://", "https://")):
+            webbrowser.open(url)
+
+    def reset(self):
+        self.model.reset(self.entry.key)
+        self.app.render()  # rebuild, so the field shows the default again
+        self.app.refresh_status()
+
+    def show_note(self):
+        for child in self.note_frame.winfo_children():
+            child.destroy()
+        ctk.CTkLabel(self.note_frame, text="#", text_color=NOTE_GREEN, width=14).pack(side="left", anchor="n")
+        text = self.model.note(self.entry.key)
+        self.note_box = ctk.CTkTextbox(
+            self.note_frame, height=max(30, 20 * (text.count("\n") + 1) + 8), text_color=NOTE_GREEN,
+            font=ctk.CTkFont(family="Consolas", size=12),
+        )  # fmt: skip
+        self.note_box.insert("1.0", text)
+        self.note_box.bind("<KeyRelease>", lambda _e: self.note_changed())
+        self.note_box.pack(side="left", fill="x", expand=True, padx=(0, 12))
+        if not text:
+            self.note_box.focus_set()
+
+    def note_changed(self):
+        self.model.set_note(self.entry.key, self.note_box.get("1.0", "end-1c"))
+        self.changed()
+
+    def changed(self):
+        self.refresh()
+        self.app.refresh_status()
+
+    # --- state ---
+
+    def refresh(self):
+        key = self.entry.key
+        for child in self.tags.winfo_children():
+            child.destroy()
+        tags = []
+        if self.entry.registered and not self.model.is_set(key):
+            tags.append(("default", ("#d6e6f7", "#20334a")))
+        if self.entry.registered and self.entry.setting.required:
+            tags.append(("required", ("gray85", "gray25")))
+        if self.model.changed(key):
+            tags.append(("changed", ("#fbd3e3", "#4a1530")))
+        for text, color in tags:
+            ctk.CTkLabel(self.tags, text=text, fg_color=color, corner_radius=8, height=20, padx=8,
+                         font=ctk.CTkFont(size=11)).pack(side="left", padx=(0, 4))  # fmt: skip
+
+        error = self.model.error(key)
+        self.message.configure(text=error or "")
+        self.message.grid() if error else self.message.grid_remove()
+        border = INVALID if error and self.model.is_set(key) else CHANGED if self.model.changed(key) else None
+        self.configure(border_color=border or ("gray85", "gray20"))
+        if self.entry.registered:
+            self.reset_button.configure(state="normal" if self.model.is_set(key) else "disabled")
+        # A note is a YAML comment, so only a key that's in the file can have one.
+        if self.model.is_set(key):
+            self.note_frame.pack(side="left", fill="x", expand=True)
+        else:
+            self.note_frame.pack_forget()
+        if self.entry.type == registry.DATE_FORMAT:
+            try:
+                sample = datetime.now().strftime(str(self.model.value(key)))
+                self.preview.configure(text=f"e.g. {sample}_photo.jpg")
+            except ValueError:
+                self.preview.configure(text="")
+
+
+class AdminApp(ctk.CTk):
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+        self.section = model.sections()[0]
+        self.title(f"Boring admin - {model.path.name}")
+        self.geometry("1040x700")
+        self.minsize(780, 480)
+        try:
+            generate_icon(ICON_PATH)
+            self.iconbitmap(str(ICON_PATH))
+        except (OSError, tkinter.TclError):
+            pass  # no icon is no reason not to start
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(0, weight=1)
+
+        side = ctk.CTkFrame(self, width=220, corner_radius=0)
+        side.grid(row=0, column=0, sticky="ns")
+        side.grid_propagate(False)
+        self.search = ctk.CTkEntry(side, placeholder_text="Search settings...")
+        self.search.pack(fill="x", padx=12, pady=(14, 10))
+        self.search.bind("<KeyRelease>", lambda _e: self.render())
+        self.nav = {}
+        for section in model.sections():
+            button = ctk.CTkButton(side, text=section, anchor="w", fg_color="transparent",
+                                   text_color=("gray10", "gray90"), hover_color=("gray80", "gray28"),
+                                   command=lambda s=section: self.select(s))  # fmt: skip
+            button.pack(fill="x", padx=8, pady=1)
+            self.nav[section] = button
+        mode = ctk.CTkSegmentedButton(
+            side, values=list(APPEARANCE), command=lambda v: ctk.set_appearance_mode(APPEARANCE[v])
+        )
+        mode.set("System")
+        mode.pack(side="bottom", fill="x", padx=12, pady=14)
+
+        self.main = ctk.CTkScrollableFrame(self, corner_radius=0, fg_color="transparent")
+        self.main.grid(row=0, column=1, sticky="nsew")
+        self.main.grid_columnconfigure(0, weight=1)
+
+        foot = ctk.CTkFrame(self, corner_radius=0)
+        foot.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.status = ctk.CTkLabel(foot, text="", anchor="w")
+        self.status.pack(side="left", fill="x", expand=True, padx=14, pady=10)
+        self.save_button = ctk.CTkButton(foot, text="Save", width=90, command=self.save)
+        self.save_button.pack(side="right", padx=(6, 14))
+        ctk.CTkButton(foot, text="Reload", width=90, command=self.reload).pack(side="right", padx=6)
+        ctk.CTkButton(foot, text="Open YAML", width=100, command=self.open_yaml).pack(side="right", padx=6)
+
+        self.bind("<Control-s>", lambda _e: self.save())
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.render()
+        self.refresh_status()
+
+    # --- content ---
+
+    def select(self, section):
+        self.section = section
+        if self.search.get():
+            self.search.delete(0, "end")
+        self.render()
+        self.refresh_status()
+
+    def render(self):
+        for child in self.main.winfo_children():
+            child.destroy()
+        query = self.search.get().strip()
+        if query:
+            entries = self.model.search(query)
+            groups = [(s, [e for e in entries if e.section == s]) for s in self.model.sections()]
+            groups = [(s, items) for s, items in groups if items]
+            if not groups:
+                ctk.CTkLabel(self.main, text=f"No setting matches '{query}'.", text_color=MUTED).grid(
+                    row=0, column=0, sticky="w", padx=20, pady=20
+                )
+        else:
+            groups = [(self.section, self.model.section_entries(self.section))]
+        row = 0
+        for section, entries in groups:
+            ctk.CTkLabel(self.main, text=section, font=ctk.CTkFont(size=22, weight="bold"), anchor="w").grid(
+                row=row, column=0, sticky="ew", padx=20, pady=(18, 2)
+            )
+            row += 1
+            if section == OTHER:
+                hint = "Keys the settings registry doesn't know - they can be edited, not added or deleted."
+            else:
+                commands = sorted({c for e in entries if e.registered for c in e.setting.commands})
+                hint = "Used by: " + ", ".join(commands)
+            ctk.CTkLabel(self.main, text=hint, text_color=MUTED, anchor="w").grid(
+                row=row, column=0, sticky="ew", padx=20, pady=(0, 6)
+            )
+            row += 1
+            for entry in entries:
+                Card(self.main, self, entry).grid(row=row, column=0, sticky="ew", padx=(16, 12), pady=5)
+                row += 1
+
+    def refresh_status(self):
+        for section, button in self.nav.items():
+            state = self.model.section_state(section)
+            mark = {"invalid": "   ● invalid", "changed": "   ●"}.get(state, "")
+            active = section == self.section and not self.search.get().strip()
+            button.configure(
+                text=section + mark,
+                fg_color=("#3b8ed0", "#1f6aa5") if active else "transparent",
+                text_color=("white", "white") if active else (INVALID if state == "invalid" else
+                            CHANGED if state == "changed" else ("gray10", "gray90")),
+            )  # fmt: skip
+        changed, errors = len(self.model.changed_keys()), len(self.model.errors())
+        if errors:
+            text, color = f"{changed} unsaved change(s), {errors} invalid - fix them to save", INVALID
+        elif changed:
+            text, color = f"{changed} unsaved change(s)", CHANGED
+        else:
+            text, color = f"No unsaved changes - {self.model.path}", MUTED
+        self.status.configure(text=text, text_color=color)
+        self.save_button.configure(state="normal" if changed and not errors else "disabled")
+
+    # --- actions ---
+
+    def save(self, overwrite=False):
+        if not self.model.dirty:
+            return True
+        try:
+            self.model.save(overwrite=overwrite)
+        except InvalidValuesError as error:
+            messagebox.showerror("Boring admin", str(error), parent=self)
+            return False
+        except ExternalChangeError as error:
+            answer = messagebox.askyesnocancel(
+                "Boring admin",
+                f"{error}\n\nYes - overwrite it with your changes.\nNo - reload it and drop your changes.",
+                parent=self,
+            )
+            if answer is None:
+                return False
+            if answer:
+                return self.save(overwrite=True)
+            self.model.load()
+            self.render()
+            self.refresh_status()
+            return False
+        self.render()
+        self.refresh_status()
+        self.status.configure(text=f"Saved. The previous version is in {self.model.path.name}{BACKUP_SUFFIX}.")
+        return True
+
+    def reload(self):
+        if self.model.dirty and not messagebox.askyesno(
+            "Boring admin", "Reload the file and drop your unsaved changes?", parent=self
+        ):
+            return
+        self.model.load()
+        self.render()
+        self.refresh_status()
+
+    def open_yaml(self):
+        os.startfile(self.model.path)  # the default editor for .yml files
+
+    def close(self):
+        if self.model.dirty:
+            answer = messagebox.askyesnocancel("Boring admin", "Save your changes before closing?", parent=self)
+            if answer is None or (answer and not self.save()):
+                return
+        self.destroy()
+
+
+def main(argv=None):
+    record_usage("boring-admin")
+    ctk.set_appearance_mode("system")
+    AdminApp(ConfigModel()).mainloop()
+
+
+if __name__ == "__main__":
+    main()

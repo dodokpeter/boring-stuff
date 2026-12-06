@@ -19,6 +19,7 @@ building it out - following them saves you from repeating that work.
 - `cases/maps`, `cases/pictures`, `cases/webs`, `cases/wins` - personal-use
   scripts, grouped by what they do
 - `cases/git` - git-related utilities
+- `cases/gui` - windowed (customtkinter) apps, e.g. Boring admin
 
 `scripts/` only holds `hello.py` - nothing else belongs there. `core/` holds
 shared infrastructure, most importantly `core/configuration/user_conf.py`:
