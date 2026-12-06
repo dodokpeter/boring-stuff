@@ -8,6 +8,15 @@ hand every time.
 **Windows only.** `background`, this taskbar setup, and `clipsave` depend on
 `pywin32` and won't work on macOS or Linux.
 
+## Configuration
+
+All commands share one config file, `~/.boring-stuff/BoringStuff.yml`. Every
+key the commands read is listed, with its default and check, in
+[core/configuration/settings.py](../core/configuration/settings.py). A
+required value is asked for on first use and saved. Comments you add to the
+file (`# ...`) stay in place, along with the key order and blank lines, when
+a command saves a value.
+
 ## Usage tracking
 
 Every command (except the test-only `noop`) records one line to

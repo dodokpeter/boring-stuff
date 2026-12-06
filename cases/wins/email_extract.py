@@ -35,11 +35,13 @@ import extract_msg
 import requests
 from PIL import Image
 
+from core.configuration.settings import check_folder_name, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
 from core.files import unique_path
 from core.stats import record_usage
 
-DEFAULT_DROP_FOLDER_NAME = "emails-to-process"
+DROP_FOLDER = setting("outlook.dropFolderName")
+DEFAULT_DROP_FOLDER_NAME = DROP_FOLDER.default
 OUTPUT_FOLDER_NAME = "output"
 PROCESSED_SUBFOLDER_NAME = "processed"
 
@@ -50,11 +52,7 @@ INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PDF_LINK_PATTERN = re.compile(r'https?://\S+?\.pdf(?=[\s"\'<>)]|$)', re.IGNORECASE)
 
 
-def validate_drop_folder_name(value):
-    """Raise ValueError if `value` isn't a plain folder name - this config
-    value is a name relative to ~/.boring-stuff, not an arbitrary path."""
-    if not value or "/" in value or "\\" in value:
-        raise ValueError(f"'{value}' must be a plain folder name, not a path.")
+validate_drop_folder_name = check_folder_name  # see core/configuration/settings.py
 
 
 def sanitize_filename_part(text):
@@ -239,10 +237,9 @@ def main(argv=None):
         folder_name = load_config_value(
             None,
             "Emails-to-process folder name (inside ~/.boring-stuff)",
-            DEFAULT_DROP_FOLDER_NAME,
-            "outlook",
-            "dropFolderName",
-            validate=validate_drop_folder_name,
+            DROP_FOLDER.default,
+            *DROP_FOLDER.path,
+            validate=DROP_FOLDER.validate,
         )
     except MissingConfigError as e:
         print(e)
