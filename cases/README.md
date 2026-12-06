@@ -27,10 +27,11 @@ automatically. See the `stats` command below to view it.
 
 ## Add Boring Stuff to Taskbar in windows
 A pinned taskbar shortcut ("B" icon): left-click runs `clipsave`, right-click
-shows a Jump List menu with `b64d`/`b64e`/`background`/`json-pretty`
-(pretty-print and minify)/`email-extract` - hover any item to see the
-command it runs. Each opens a terminal window that shows the result and
-closes itself after 60 seconds.
+shows a Jump List menu with **Boring admin** first, then `b64d`/`b64e`/
+`background`/`json-pretty` (pretty-print and minify)/`email-extract` - hover
+any item to see the command it runs. Boring admin opens its window with no
+console; each of the others opens a terminal window that shows the result
+and closes itself after 60 seconds.
 
 One-time setup:
 
@@ -334,9 +335,13 @@ currently just a stub for per-repo git config management. See
 A window for editing `~/.boring-stuff/BoringStuff.yml` instead of the raw
 YAML (customtkinter: light/dark/system theme, rounded controls).
 
-Run command:
+Run command (or **Boring admin** in the taskbar Jump List):
 
     boring-admin
+
+It's a windowed app (`[project.gui-scripts]`): `boring-admin.exe` starts
+with no console window. Only one window opens - starting it again brings the
+open window to the front. An error that stops it is shown in a message box.
 
 - One section per command (Cloud, Summarizator, Wallpaper, ...) built from
   the settings registry (`core/configuration/settings.py`): each setting

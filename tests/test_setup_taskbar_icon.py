@@ -135,3 +135,17 @@ def test_main_uninstall_flag_calls_uninstall(monkeypatch):
     setup_taskbar_icon.main(["--uninstall"])
 
     assert called == [True]
+
+
+def test_boring_admin_is_the_first_task():
+    assert setup_taskbar_icon.TASKS[0] == ("Boring admin", "boring-admin.exe", "boring-admin")
+
+
+def test_make_link_runs_an_exe_directly_without_cmd():
+    setup_taskbar_icon.generate_icon()
+    link = setup_taskbar_icon.make_link("boring-admin.exe", description="boring-admin")
+
+    path, _find_data = link.GetPath(0)
+    assert path.lower() == str(setup_taskbar_icon.SCRIPTS_DIR / "boring-admin.exe").lower()
+    assert link.GetArguments() == ""
+    assert link.GetDescription() == "boring-admin"

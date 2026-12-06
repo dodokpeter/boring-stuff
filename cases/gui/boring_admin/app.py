@@ -13,6 +13,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
+from cases.gui.boring_admin import single_instance
 from cases.gui.boring_admin.model import (
     BACKUP_SUFFIX,
     OTHER,
@@ -25,6 +26,7 @@ from core.icon import generate_icon
 from core.stats import record_usage
 
 ICON_PATH = Path.home() / ".boring-stuff" / "boring.ico"
+APP_ID = "BoringStuff.Launcher"  # the pinned Boring icon's id - see setup_taskbar_icon.py
 CHANGED = "#e0115f"
 INVALID = "#e5484d"
 NOTE_GREEN = ("#3d6b1f", "#9cc26b")
@@ -424,9 +426,20 @@ class AdminApp(ctk.CTk):
 
 
 def main(argv=None):
+    """Started by boring-admin.exe, a gui-script with no console (issue
+    #99): a second start brings the open window to the front, and an error
+    is shown in a message box because there is no console to print it to."""
     record_usage("boring-admin")
-    ctk.set_appearance_mode("system")
-    AdminApp(ConfigModel()).mainloop()
+    if single_instance.already_running():
+        single_instance.focus_window()
+        return
+    single_instance.set_app_id(APP_ID)
+    try:
+        ctk.set_appearance_mode("system")
+        AdminApp(ConfigModel()).mainloop()
+    except Exception as error:  # noqa: BLE001 - nowhere else to report it
+        messagebox.showerror("Boring admin", f"Boring admin stopped:\n\n{error}")
+        raise
 
 
 if __name__ == "__main__":
