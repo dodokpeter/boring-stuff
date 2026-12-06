@@ -23,6 +23,11 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- **Boring admin** in the taskbar Jump List (first item); `boring-admin` is
+  now a windowed app (`[project.gui-scripts]`) that starts with no console,
+  and a second start brings the open window to the front. Run `uv sync`,
+  then re-run `cases/devs/taskbar/setup_taskbar_icon.py` to refresh the Jump
+  List. See issue #99.
 - `boring-admin` - a window (customtkinter) for editing
   `BoringStuff.yml`: one section per command built from the settings
   registry, a control per type, defaults and reset, checks as you type,

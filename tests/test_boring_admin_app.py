@@ -15,10 +15,16 @@ from cases.gui.boring_admin.model import ConfigModel  # noqa: E402
 def app(tmp_path):
     config = tmp_path / "BoringStuff.yml"
     config.write_text("summarizator:\n  maxParts: 80\nme:\n  name: Peter\n", encoding="utf-8")
-    try:
-        window = AdminApp(ConfigModel(config))
-    except tkinter.TclError as error:  # no display / no Tk
-        pytest.skip(f"can't open a Tk window here: {error}")
+    # Tcl on Windows now and then fails to read its own init.tcl when a
+    # process creates several Tk windows one after another - so try again
+    # before deciding there is no Tk here (no display, e.g. on Linux CI).
+    for attempt in range(5):
+        try:
+            window = AdminApp(ConfigModel(config))
+            break
+        except tkinter.TclError as error:
+            if attempt == 4:
+                pytest.skip(f"can't open a Tk window here: {error}")
     window.withdraw()
     yield window
     window.destroy()

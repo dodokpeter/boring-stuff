@@ -2,8 +2,8 @@
 # One-time setup for a "Boring" taskbar shortcut:
 #   - generates a B-lettered icon
 #   - creates Boring.lnk, whose default target runs clipsave
-#   - registers a Jump List (right-click menu) with b64d/b64e/background/
-#     json-pretty/json-pretty -m/email-extract tasks
+#   - registers a Jump List (right-click menu) with Boring admin and the
+#     b64d/b64e/background/json-pretty/json-pretty -m/email-extract tasks
 #
 # Run: uv run python cases/devs/taskbar/setup_taskbar_icon.py
 # Then: open the folder it prints, right-click Boring.lnk, "Pin to taskbar".
@@ -29,9 +29,13 @@ DATA_DIR = Path.home() / ".boring-stuff"
 ICON_PATH = DATA_DIR / "boring.ico"
 SHORTCUT_PATH = DATA_DIR / "Boring.lnk"
 CMD_EXE = r"C:\Windows\System32\cmd.exe"
+# Windowed apps ([project.gui-scripts]) start straight from their .exe, with
+# no console, instead of through cmd.exe and a .bat.
+SCRIPTS_DIR = REPO_ROOT / ".venv" / "Scripts"
 
-# (display title in the Jump List, .bat file to run, hover-tooltip command)
+# (display title in the Jump List, .bat or .exe to run, hover-tooltip command)
 TASKS = [
+    ("Boring admin", "boring-admin.exe", "boring-admin"),
     ("Decode base64 (b64d)", "run_b64d.bat", "b64d"),
     ("Encode base64 (b64e)", "run_b64e.bat", "b64e"),
     ("Set background", "run_background.bat", "background"),
@@ -45,12 +49,17 @@ def generate_icon():
     _generate_icon(ICON_PATH)
 
 
-def make_link(bat_name, description=None):
+def make_link(target, description=None):
+    """A shell link that runs `target`: a .bat beside this script through
+    cmd.exe, or a .exe from the project's .venv/Scripts directly."""
     link = pythoncom.CoCreateInstance(
         shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLinkW
     )
-    link.SetPath(CMD_EXE)
-    link.SetArguments(f'/c "{TASKBAR_DIR / bat_name}"')
+    if target.lower().endswith(".exe"):
+        link.SetPath(str(SCRIPTS_DIR / target))
+    else:
+        link.SetPath(CMD_EXE)
+        link.SetArguments(f'/c "{TASKBAR_DIR / target}"')
     link.SetIconLocation(str(ICON_PATH), 0)
     link.SetWorkingDirectory(str(REPO_ROOT))
     if description:
@@ -82,8 +91,8 @@ def make_task_collection(entries):
     collection = pythoncom.CoCreateInstance(
         shell.CLSID_EnumerableObjectCollection, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IObjectCollection
     )
-    for title, bat_name, description in entries:
-        task_link = make_link(bat_name, description=description)
+    for title, target, description in entries:
+        task_link = make_link(target, description=description)
         set_title(task_link, title)
         collection.AddObject(task_link)
     return collection.QueryInterface(shell.IID_IObjectArray)
@@ -137,7 +146,7 @@ def main(argv=None):
     print("Right-click it in Explorer and choose 'Pin to taskbar' to finish setup.")
     print(
         "Left-click on the pinned icon runs clipsave; right-click shows the "
-        "b64d/b64e/background/json-pretty/email-extract menu."
+        "Boring admin/b64d/b64e/background/json-pretty/email-extract menu."
     )
 
 
