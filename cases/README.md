@@ -59,18 +59,25 @@ and closes itself after 60 seconds.
 
 One-time setup:
 
-    uv run python cases/devs/taskbar/setup_taskbar_icon.py
+    boring-setup taskbar
 
 Then, in the folder it prints (`%USERPROFILE%\.boring-stuff`), right-click
-`Boring.lnk` and choose "Pin to taskbar". Safe to re-run the setup script any
-time - it refreshes the icon and the Jump List tasks in place (e.g. after
-pulling an update that renames or adds a taskbar-registered command).
+`Boring.lnk` and choose "Pin to taskbar". Safe to re-run any time - it
+refreshes the icon, the launchers and the Jump List tasks in place (e.g.
+after pulling an update that renames or adds a taskbar-registered command,
+or after moving or reinstalling Boring Stuff). If Boring is already pinned,
+the pinned icon is updated too.
+
+The items start small `.bat` launchers that setup writes to
+`%USERPROFILE%\.boring-stuff\wrappers`, pointing at the commands of the
+install that ran it (a git clone's `.venv\Scripts`, or the
+`uv tool install` folder).
 
 To remove it:
 
-    uv run python cases/devs/taskbar/setup_taskbar_icon.py --uninstall
+    boring-setup taskbar --uninstall
 
-Removes the Jump List registration, the shortcut, and the icon (leaves your
+Removes the Jump List registration, the shortcut, the launchers and the icon (leaves your
 `BoringStuff.yml` config untouched). Right-click the taskbar icon and choose
 "Unpin from taskbar" afterward - Windows doesn't expose an API to do that
 part programmatically.
@@ -92,13 +99,15 @@ that's a known, accepted limitation, not a bug.
 
 One-time setup:
 
-    uv run python cases/devs/explorer_menu/setup_explorer_menu.py
+    boring-setup explorer-menu
 
-Safe to re-run any time - it re-registers the menu in place.
+Safe to re-run any time - it re-registers the menu and rewrites its
+launchers (in `%USERPROFILE%\.boring-stuff\wrappers`, like the taskbar's)
+in place. Re-run it after moving or reinstalling Boring Stuff.
 
 To remove it:
 
-    uv run python cases/devs/explorer_menu/setup_explorer_menu.py --uninstall
+    boring-setup explorer-menu --uninstall
 
 ## Available scripts
 
@@ -131,7 +140,8 @@ folder, so anyone who can write to that folder must not be able to run
 just anything on this PC. Each line is split into words without a shell -
 quotes group words with spaces, but pipes, redirects, `&` and `%VARIABLES%`
 mean nothing. The first word must be a boring-stuff command (not `batch`
-itself), and it is started from this project's own `.venv\Scripts`,
+itself), and it is started from the folder Boring Stuff is installed in
+(`.venv\Scripts` in a git clone),
 never looked up on `PATH`. Any other line (`git pull`, `python x.py`,
 `del ...`) is not run: it goes to the errors log with the reason, and the
 queue continues. `batch --dry-run` marks such lines in advance.
@@ -193,6 +203,17 @@ from the task, but only *after* that run - changing `03:00:00` to
 `01:00:00` means tonight's run still fires at 3 AM, notices the change,
 and only starts firing at 1 AM the night after. Re-running `batch-schedule`
 directly applies a new time immediately instead of waiting for that.
+
+#### Boring-setup
+Set up (or remove) the Windows integration: the taskbar icon with its Jump
+List, and the Boring submenu in the Explorer right-click menu. Works the
+same from a git clone and after `uv tool install` - see the two setup
+sections above.
+
+Run command:
+
+    boring-setup taskbar [--uninstall]
+    boring-setup explorer-menu [--uninstall]
 
 #### Config-backup
 Backs up the boring-stuff settings to the cloud folder and restores them,
@@ -297,7 +318,7 @@ Run command:
 
 #### Summarizator
 Summarize a text document and suggest next actions, via a dedicated Claude
-agent (`.claude/agents/summarizator.md`) - the most important information
+agent (`cases/devs/summarizator_agent.md`) - the most important information
 as bullet points, plus a checklist of follow-ups.
 
 Run command:
@@ -407,7 +428,7 @@ In the File Explorer:
   selected files go to one summary (unsupported ones are skipped). A very
   large selection can hit the Windows command-line length limit.
 
-Both are set up by `setup_explorer_menu.py` (`--uninstall` removes them).
+Both are set up by `boring-setup explorer-menu` (`--uninstall` removes them).
 
 Optional configuration (in `~/.boring-stuff/BoringStuff.yml`) - a missing
 key just uses the default, without prompting:
@@ -758,7 +779,7 @@ also handy for a `.msg` you already saved somewhere, without needing to
 drag it into the drop folder yourself.
 
 Also available from the taskbar Jump List (see the taskbar setup section
-above) once `setup_taskbar_icon.py` has been (re-)run.
+above) once `boring-setup taskbar` has been (re-)run.
 
 Configuration (in `~/.boring-stuff/BoringStuff.yml`) - prompted for and
 saved automatically on first run if missing:

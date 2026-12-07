@@ -1,8 +1,15 @@
 # How to install Boring Stuff
 
-Windows 10 or 11 only. Boring Stuff is installed from a **git clone**, not
-from PyPI and not with `uv tool install` - see [Why a git clone](#why-a-git-clone)
-at the end.
+Windows 10 or 11 only. There are two ways to install it, from the same
+code:
+
+- **As a tool** (`uv tool install`) - to use the commands. Nothing to keep
+  in a folder of your own; upgrade with one command.
+- **From a git clone** - to work on Boring Stuff itself: change a command,
+  run the tests. You use the commands from the clone too.
+
+Pick one per computer. Both put the same commands on `PATH`, and both keep
+your settings in `~\.boring-stuff`.
 
 ## 1. Install the tools it needs
 
@@ -26,11 +33,31 @@ Optional, only for the commands that use them:
 | [Claude Code](https://claude.com/claude-code) (`claude`), signed in | `summarizator` |
 | Google Drive for Desktop (or OneDrive) | `cloud.folder`: `move-to`, `shared-drive`, `yt -c`, `batch`, `config-backup` |
 
-## 2. Clone and install
+## 2a. Install as a tool
+
+```powershell
+uv tool install git+https://github.com/dodokpeter/boring-stuff
+```
+
+```powershell
+uv tool update-shell
+```
+
+`uv tool install` puts every command (`yt.exe`, `stats.exe`,
+`boring-admin.exe`, ...) into `~\.local\bin`; `uv tool update-shell` adds
+that folder to your `PATH` once. Open a new terminal and check it works:
+
+```powershell
+hello
+```
+
+Continue with step 3.
+
+## 2b. Install from a git clone
 
 Pick a folder that will stay where it is: the taskbar Jump List, the
-Explorer menu and the scheduled `batch` task store absolute paths into it.
-If you move the folder later, re-run the setup scripts in step 4.
+Explorer menu and the scheduled `batch` task point into it. If you move the
+folder later, re-run the setup in step 3.
 
 ```powershell
 git clone https://github.com/dodokpeter/boring-stuff.git C:\Projects\boring-stuff
@@ -45,22 +72,17 @@ uv sync
 ```
 
 `uv sync` creates `.venv` and installs every command as a `.exe` in
-`.venv\Scripts` (`yt.exe`, `stats.exe`, `boring-admin.exe`, ...).
+`.venv\Scripts`.
 
 ```powershell
 ./setup.ps1
 ```
 
 `setup.ps1` creates `~\.boring-stuff` and adds a `boring` function to your
-PowerShell profile. Run `boring` in a new terminal to activate the
-environment.
+PowerShell profile. Then make the commands available - pick one:
 
-## 3. Make the commands available in every terminal
-
-Pick one:
-
-- **Activate when needed:** run `boring` in a terminal (from `setup.ps1`),
-  then type commands directly: `stats`, `yt <url>`, ...
+- **Activate when needed:** run `boring` in a new terminal, then type
+  commands directly: `stats`, `yt <url>`, ...
 - **Without activating:** `uv run <command>` from the repo folder.
 - **Always on PATH:** add `.venv\Scripts` to your user `PATH` once, then
   open a new terminal:
@@ -78,17 +100,21 @@ Check it works:
 hello
 ```
 
-## 4. Optional: Windows integration
+## 3. Optional: Windows integration
 
 Each of these is opt-in, and each has `--uninstall`.
 
 | What | Command |
 | :--- | :--- |
-| Taskbar icon with a Jump List (Boring admin, b64d, ...) | `uv run python cases/devs/taskbar/setup_taskbar_icon.py` |
-| **Boring** submenu in the Explorer right-click menu | `uv run python cases/devs/explorer_menu/setup_explorer_menu.py` |
+| Taskbar icon with a Jump List (Boring admin, b64d, ...) | `boring-setup taskbar` |
+| **Boring** submenu in the Explorer right-click menu | `boring-setup explorer-menu` |
 | Daily run of the `batch` queue | `batch-schedule` |
 
-## 5. Settings
+They point at the commands of the install that ran them. Run them again
+after you move the clone, switch between a tool install and a clone, or
+when [CHANGELOG.md](CHANGELOG.md) says so.
+
+## 4. Settings
 
 The first time a command needs a setting, it asks for it and saves the
 answer to `~\.boring-stuff\BoringStuff.yml`. To see and edit all settings
@@ -106,6 +132,14 @@ config-backup --restore --from OLD-PC-NAME
 
 ## Upgrading
 
+As a tool:
+
+```powershell
+uv tool upgrade boring-stuff
+```
+
+From a git clone, in the repo folder:
+
 ```powershell
 git pull
 ```
@@ -118,18 +152,18 @@ Then read [CHANGELOG.md](CHANGELOG.md):
 
 - Anything under **Breaking** - a renamed or removed command, or changed
   behaviour - may need a change on your side.
-- If an entry says so, re-run the taskbar or Explorer menu setup from step 4.
+- If an entry says so, re-run the setup from step 3.
 
 ## Uninstalling
 
 1. Remove the Windows integration, if you installed it:
 
    ```powershell
-   uv run python cases/devs/taskbar/setup_taskbar_icon.py --uninstall
+   boring-setup taskbar --uninstall
    ```
 
    ```powershell
-   uv run python cases/devs/explorer_menu/setup_explorer_menu.py --uninstall
+   boring-setup explorer-menu --uninstall
    ```
 
    ```powershell
@@ -138,34 +172,15 @@ Then read [CHANGELOG.md](CHANGELOG.md):
 
    Windows can't un-pin a taskbar icon from a script: if it's still pinned,
    right-click it and choose **Unpin from taskbar**.
-2. Remove the `# BoringStuff: activate shortcut` block from your PowerShell
-   profile (`notepad $PROFILE`), and `.venv\Scripts` from `PATH` if you
-   added it.
-3. Delete the repo folder.
-4. Your settings in `~\.boring-stuff` are kept on purpose. To remove them
+2. Remove Boring Stuff itself:
+   - as a tool: `uv tool uninstall boring-stuff`
+   - from a git clone: remove the `# BoringStuff: activate shortcut` block
+     from your PowerShell profile (`notepad $PROFILE`), `.venv\Scripts`
+     from `PATH` if you added it, then delete the repo folder.
+3. Your settings in `~\.boring-stuff` are kept on purpose. To remove them
    too - back them up first with `config-backup` if you may want them
    again:
 
    ```powershell
    Remove-Item -Recurse -Force $HOME\.boring-stuff
    ```
-
-## Why a git clone
-
-`uv tool install git+https://github.com/dodokpeter/boring-stuff` is the
-usual way to install a Python command-line tool. It was tried for this
-project (issue #111). The commands themselves install and run, but these
-parts break, because they need files that aren't Python modules and so
-aren't in the installed package:
-
-- the taskbar Jump List and the Explorer menu start `.bat` wrappers kept
-  beside their setup scripts, which point at `.venv\Scripts`;
-- `summarizator` needs the agent definition in `.claude/agents/`;
-- the setup scripts themselves (taskbar, Explorer menu) have no command of
-  their own.
-
-Fixing that means packaging those files and moving the wrappers and
-shortcuts to the tool's paths. That is a lot of change for a project that
-is also developed from the same clone, so the clone stays the one
-supported install. It also makes upgrading simple: `git pull` and
-`uv sync`.

@@ -5,6 +5,7 @@ pytest.importorskip("winreg")
 import winreg
 
 from cases.devs.explorer_menu import setup_explorer_menu
+from core.wrappers import command_path, render, wrapper_path
 
 
 @pytest.fixture(autouse=True)
@@ -84,7 +85,7 @@ def test_register_boring_submenu_creates_item_and_command(tmp_path):
     assert read_named_value(item_base, "MUIVerb") == "Do the thing"
 
     command = read_default_value(f"{item_base}\\command")
-    expected_bat = setup_explorer_menu.MENU_DIR / "run_x.bat"
+    expected_bat = wrapper_path("run_x.bat")
     assert command == f'"{expected_bat}" "%1"'
 
     setup_explorer_menu.delete_key_tree(winreg.HKEY_CURRENT_USER, "Software\\Classes\\BoringTestClass2")
@@ -129,7 +130,7 @@ def test_register_all_puts_makezip_on_folders_but_not_on_files():
     assert key_exists(directory_item)
     assert read_named_value(directory_item, "MUIVerb") == "Make a zip version"
     command = read_default_value(f"{directory_item}\\command")
-    assert command == f'"{setup_explorer_menu.MENU_DIR / "run_makezip.bat"}" "%1"'
+    assert command == f'"{wrapper_path("run_makezip.bat")}" "%1"'
 
     assert not key_exists("Software\\Classes\\*\\shell\\BoringTest\\shell\\MakeZip")
 
@@ -158,7 +159,7 @@ def test_register_all_puts_rename_with_date_on_files_and_folders():
         item = f"Software\\Classes\\{class_key}\\shell\\BoringTest\\shell\\DateRename"
         assert read_named_value(item, "MUIVerb") == "Rename with date"
         command = read_default_value(f"{item}\\command")
-        assert command == f'"{setup_explorer_menu.MENU_DIR / "run_daterename.bat"}" "%1"'
+        assert command == f'"{wrapper_path("run_daterename.bat")}" "%1"'
 
 
 def test_register_all_puts_the_exif_rename_on_folders_and_exif_images_only():
@@ -179,12 +180,44 @@ def test_jpg_keeps_negative_alongside_the_exif_rename():
     assert names == ["Negative", "DateRenameExif"]
 
 
-def test_every_menu_bat_file_exists():
+def test_every_menu_item_has_a_launcher():
     items = setup_explorer_menu.FILE_ITEMS + setup_explorer_menu.DIRECTORY_ITEMS
     for extension_items in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION.values():
         items += extension_items
+    launchers = {wrapper.file_name for wrapper in setup_explorer_menu.WRAPPERS}
     for _name, _label, bat in items:
-        assert (setup_explorer_menu.MENU_DIR / bat).is_file(), bat
+        assert bat in launchers, bat
+    assert setup_explorer_menu.SENDTO_BAT in launchers
+
+
+def test_register_all_writes_launchers_that_run_the_installed_commands():
+    setup_explorer_menu.register_all()
+
+    for wrapper in setup_explorer_menu.WRAPPERS:
+        text = wrapper_path(wrapper.file_name).read_text(encoding="oem")
+        assert f'"{command_path(wrapper.command)}"' in text, wrapper.file_name
+    assert 'move-to.exe" -s "%~1"' in wrapper_path("run_move_to_share.bat").read_text(encoding="oem")
+
+
+def test_uninstall_removes_the_launchers():
+    setup_explorer_menu.register_all()
+
+    setup_explorer_menu.uninstall()
+
+    assert not wrapper_path("run_makezip.bat").parent.exists()
+
+
+def test_setup_stops_when_a_command_is_not_installed(monkeypatch, capsys):
+    monkeypatch.setattr(setup_explorer_menu, "missing_commands", lambda names: ["makezip"])
+    registered = []
+    monkeypatch.setattr(setup_explorer_menu, "register_all", lambda: registered.append(True))
+
+    with pytest.raises(SystemExit) as stopped:
+        setup_explorer_menu.main([])
+
+    assert stopped.value.code == 1
+    assert registered == []
+    assert "Not installed: makezip" in capsys.readouterr().out
 
 
 def test_per_extension_submenu_never_shares_the_star_key_name():
@@ -315,7 +348,7 @@ def test_register_all_puts_joinfiles_on_folders_but_not_on_files():
 
     item = "Software\\Classes\\Directory\\shell\\BoringTest\\shell\\Joinfiles"
     assert read_named_value(item, "MUIVerb") == "Join files (joinfiles)"
-    assert read_default_value(f"{item}\\command") == f'"{setup_explorer_menu.MENU_DIR / "run_joinfiles.bat"}" "%1"'
+    assert read_default_value(f"{item}\\command") == f'"{wrapper_path("run_joinfiles.bat")}" "%1"'
     assert not key_exists("Software\\Classes\\*\\shell\\BoringTest\\shell\\Joinfiles")
 
 
@@ -371,7 +404,7 @@ def test_register_all_creates_the_send_to_shortcut_with_icon_and_target():
     )
     link.QueryInterface(pythoncom.IID_IPersistFile).Load(str(path))
     target, _data = link.GetPath(0)
-    assert target.lower() == str(setup_explorer_menu.MENU_DIR / "run_summarizator_many.bat").lower()
+    assert target.lower() == str(wrapper_path("run_summarizator_many.bat")).lower()
     icon, _index = link.GetIconLocation()
     assert icon.lower() == str(setup_explorer_menu.ICON_PATH).lower()
 
@@ -384,8 +417,12 @@ def test_uninstall_removes_the_send_to_shortcut():
     assert not setup_explorer_menu.sendto_shortcut_path().exists()
 
 
+def launcher(file_name):
+    return render(next(w for w in setup_explorer_menu.WRAPPERS if w.file_name == file_name))
+
+
 def test_send_to_bat_passes_every_argument_to_summarizator():
-    text = (setup_explorer_menu.MENU_DIR / "run_summarizator_many.bat").read_text(encoding="utf-8")
+    text = launcher("run_summarizator_many.bat")
 
     assert 'summarizator.exe" %*' in text
 
@@ -393,7 +430,7 @@ def test_send_to_bat_passes_every_argument_to_summarizator():
 def test_menu_bat_collects_and_closes_at_once_when_handed_over():
     from cases.devs import summarizator
 
-    text = (setup_explorer_menu.MENU_DIR / "run_summarizator.bat").read_text(encoding="utf-8")
+    text = launcher("run_summarizator.bat")
 
     assert '--collect "%~1"' in text
     assert f"if %errorlevel%=={summarizator.HANDED_OVER_EXIT_CODE} exit /b 0" in text

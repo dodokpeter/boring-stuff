@@ -221,11 +221,23 @@ references to since-deleted files pile up.
 
 ## Distribution and releases
 
-Distribution is git-clone based for now (`git clone` -> `uv sync` ->
-`setup.ps1`; upgrade is `git pull` -> `uv sync`) - no PyPI package, no
-built release artifact. That's an explicit, revisit-later decision, not an
-oversight; don't add PyPI publishing or artifact-building tooling without
-that decision being reopened first.
+Two supported installs, from the same code (issue #115):
+`uv tool install git+https://github.com/dodokpeter/boring-stuff` for using
+the commands, and a git clone (`git clone` -> `uv sync` -> `setup.ps1`;
+upgrade is `git pull` -> `uv sync`) for developing them. No PyPI package,
+no built release artifact - an explicit, revisit-later decision; don't add
+PyPI publishing or artifact-building tooling without that decision being
+reopened first.
+
+So nothing a command needs at run time may assume it runs from the clone:
+find other commands beside the running Python (`command_path()` in
+`core/wrappers.py`), never via `REPO_ROOT / ".venv"`; ship non-Python files
+the code reads as package data (`[tool.setuptools.package-data]` in
+`pyproject.toml`) and read them from beside the module; write generated
+files (like the taskbar and Explorer menu `.bat` launchers) to
+`~/.boring-stuff`, not into the repo. Check such a change with a scratch
+`uv tool install <repo path>` (scratch `UV_TOOL_DIR` and `UV_TOOL_BIN_DIR`,
+removed afterwards).
 
 `CHANGELOG.md` (Keep a Changelog style) tracks changes from when it was
 added onward - it was never backfilled against older history, so don't
@@ -234,7 +246,7 @@ rename or removal is a Breaking change and must get its own line under
 that heading.** This isn't optional politeness: renaming `set-wallpaper`
 to `background` without flagging it anywhere silently broke the live
 taskbar Jump List (it kept pointing at a `.bat` file that no longer
-existed) until `setup_taskbar_icon.py` was re-run - exactly the kind of
+existed) until the taskbar setup was re-run - exactly the kind of
 damage the Breaking convention exists to prevent for the next rename.
 
 A version tag only ever gets created from a `master` commit whose CI
@@ -242,8 +254,8 @@ A version tag only ever gets created from a `master` commit whose CI
 workflow enforcing this since there's no artifact to gate yet, so it's on
 whoever's tagging to check.
 
-`setup_taskbar_icon.py --uninstall` removes the registered Jump List, the
-pinned shortcut, and the generated icon, but deliberately never touches
+`boring-setup taskbar --uninstall` removes the registered Jump List, the
+shortcut, the launchers and the generated icon, but deliberately never touches
 `BoringStuff.yml` - removing someone's actual config is a separate
 decision from removing a taskbar shortcut, not a side effect of it.
 

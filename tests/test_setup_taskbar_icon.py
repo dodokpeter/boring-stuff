@@ -2,9 +2,12 @@ import pytest
 
 pytest.importorskip("win32com.shell.shell")
 
+from pathlib import Path
+
 from PIL import Image
 
 from cases.devs.taskbar import setup_taskbar_icon
+from core.wrappers import command_path, wrapper_path
 
 
 @pytest.fixture(autouse=True)
@@ -13,6 +16,7 @@ def isolated_paths(tmp_path, monkeypatch):
     monkeypatch.setattr(setup_taskbar_icon, "DATA_DIR", data_dir)
     monkeypatch.setattr(setup_taskbar_icon, "ICON_PATH", data_dir / "boring.ico")
     monkeypatch.setattr(setup_taskbar_icon, "SHORTCUT_PATH", data_dir / "Boring.lnk")
+    monkeypatch.setattr(setup_taskbar_icon, "PINNED_SHORTCUT_PATH", tmp_path / "TaskBar" / "Boring.lnk")
     # Never touch the real "BoringStuff.Launcher" app id - that's the one
     # registered against the user's actual pinned taskbar icon.
     monkeypatch.setattr(setup_taskbar_icon, "APP_ID", "BoringStuff.Test")
@@ -34,8 +38,8 @@ def test_make_link_targets_cmd_with_the_right_bat_and_workdir():
 
     path, _find_data = link.GetPath(0)
     assert path.lower() == setup_taskbar_icon.CMD_EXE.lower()
-    assert "run_b64d.bat" in link.GetArguments()
-    assert link.GetWorkingDirectory() == str(setup_taskbar_icon.REPO_ROOT)
+    assert link.GetArguments() == f'/c "{wrapper_path("run_b64d.bat")}"'
+    assert link.GetWorkingDirectory() == str(Path.home())
 
 
 def test_make_link_sets_description_as_hover_tooltip():
@@ -146,6 +150,79 @@ def test_make_link_runs_an_exe_directly_without_cmd():
     link = setup_taskbar_icon.make_link("boring-admin.exe", description="boring-admin")
 
     path, _find_data = link.GetPath(0)
-    assert path.lower() == str(setup_taskbar_icon.SCRIPTS_DIR / "boring-admin.exe").lower()
+    assert path.lower() == str(command_path("boring-admin")).lower()
     assert link.GetArguments() == ""
     assert link.GetDescription() == "boring-admin"
+
+
+def test_every_task_bat_has_a_launcher():
+    launchers = {wrapper.file_name for wrapper in setup_taskbar_icon.WRAPPERS}
+    for _title, target, _tip in setup_taskbar_icon.TASKS:
+        assert target.endswith(".exe") or target in launchers, target
+    assert "run_clipsave.bat" in launchers
+
+
+def test_needed_commands_cover_the_launchers_and_boring_admin():
+    needed = setup_taskbar_icon.needed_commands()
+
+    assert {"clipsave", "b64d", "json-pretty", "email-extract", "boring-admin"} <= set(needed)
+
+
+def test_main_writes_the_launchers_and_uninstall_removes_them(monkeypatch):
+    monkeypatch.setattr(setup_taskbar_icon, "register_jump_list", lambda: None)
+
+    setup_taskbar_icon.main([])
+
+    text = wrapper_path("run_json_minify.bat").read_text(encoding="oem")
+    assert f'"{command_path("json-pretty")}" -m' in text
+    assert "title Boring - json-pretty -m" in text
+
+    setup_taskbar_icon.uninstall()
+
+    assert not wrapper_path("run_json_minify.bat").exists()
+
+
+def test_setup_stops_when_a_command_is_not_installed(monkeypatch, capsys):
+    monkeypatch.setattr(setup_taskbar_icon, "missing_commands", lambda names: ["boring-admin"])
+
+    with pytest.raises(SystemExit) as stopped:
+        setup_taskbar_icon.main([])
+
+    assert stopped.value.code == 1
+    assert "Not installed: boring-admin" in capsys.readouterr().out
+    assert not setup_taskbar_icon.SHORTCUT_PATH.exists()
+
+
+def test_a_pinned_copy_with_our_app_id_is_updated(monkeypatch, tmp_path):
+    install = {"folder": tmp_path / "old-install"}
+    monkeypatch.setattr(setup_taskbar_icon, "wrapper_path", lambda name: install["folder"] / name)
+    setup_taskbar_icon.generate_icon()
+    setup_taskbar_icon.create_main_shortcut()
+    pinned = setup_taskbar_icon.PINNED_SHORTCUT_PATH
+    pinned.parent.mkdir(parents=True)
+    pinned.write_bytes(setup_taskbar_icon.SHORTCUT_PATH.read_bytes())  # pinned, then reinstalled
+    install["folder"] = tmp_path / "new-install"
+    setup_taskbar_icon.create_main_shortcut()  # the re-run
+    assert pinned.read_bytes() != setup_taskbar_icon.SHORTCUT_PATH.read_bytes()
+
+    assert setup_taskbar_icon.refresh_pinned_shortcut() is True
+    assert pinned.read_bytes() == setup_taskbar_icon.SHORTCUT_PATH.read_bytes()
+
+
+def test_nothing_pinned_nothing_updated():
+    setup_taskbar_icon.generate_icon()
+    setup_taskbar_icon.create_main_shortcut()
+
+    assert setup_taskbar_icon.refresh_pinned_shortcut() is False
+    assert not setup_taskbar_icon.PINNED_SHORTCUT_PATH.exists()
+
+
+def test_another_apps_pinned_shortcut_is_left_alone(monkeypatch):
+    setup_taskbar_icon.generate_icon()
+    setup_taskbar_icon.create_main_shortcut()  # app id BoringStuff.Test
+    pinned = setup_taskbar_icon.PINNED_SHORTCUT_PATH
+    pinned.parent.mkdir(parents=True)
+    pinned.write_bytes(setup_taskbar_icon.SHORTCUT_PATH.read_bytes())
+    monkeypatch.setattr(setup_taskbar_icon, "APP_ID", "Someone.Else")
+
+    assert setup_taskbar_icon.refresh_pinned_shortcut() is False

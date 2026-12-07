@@ -1,6 +1,6 @@
 #! python3
 # summarizator - summarize a text document and suggest next actions, via the
-# "summarizator" Claude Code agent (.claude/agents/summarizator.md).
+# "summarizator" Claude Code agent (summarizator_agent.md, beside this file).
 #
 # summarizator <file>   summarize <file>, print the result, and save it
 #                       beside the file as "<name> - summary.md"
@@ -22,11 +22,14 @@
 # extracted here in Python, then sent on stdin to the installed Claude Code
 # CLI in headless mode:
 #
-#   claude -p --agent summarizator --tools "" --strict-mcp-config
-#          --no-session-persistence
+#   claude -p --agents <definition> --agent summarizator --tools ""
+#          --strict-mcp-config --no-session-persistence
 #
-# run with the repo root as the working directory, so the project agent
-# definition is found wherever the document lives. `--tools ""` disables
+# The agent definition is passed on the command line (--agents, read from
+# summarizator_agent.md), so it works wherever Boring Stuff is installed -
+# a git clone or `uv tool install` (issue #115). Claude runs in
+# ~/.boring-stuff, not in the document's folder, so no project settings
+# from there are loaded. `--tools ""` disables
 # every built-in tool and `--strict-mcp-config` (with no --mcp-config)
 # loads no MCP servers, so a document can't steer the agent into doing
 # anything but summarizing. It uses the user's own Claude Code login - no
@@ -56,6 +59,7 @@ import argparse
 import csv
 import email
 import io
+import json
 import os
 import posixpath
 import re
@@ -69,20 +73,20 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
 from email import policy
-from functools import partial
+from functools import cache, partial
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
 from core.configuration.settings import read, setting
-from core.configuration.user_conf import create_config_path, load_config
+from core.configuration.user_conf import config_directory, create_config_path, load_config
 from core.files import unique_path
 from core.policy import ensure_allowed
 from core.stats import record_usage
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 AGENT_NAME = "summarizator"
+AGENT_FILE = Path(__file__).with_name("summarizator_agent.md")
 
 DEFAULT_LANGUAGE = setting("summarizator.language").default
 DEFAULT_MAX_PARTS = setting("summarizator.maxParts").default
@@ -544,7 +548,7 @@ EXTRACTORS = {
 
 # What kind of file the agent is reading - told to it in the prompt, since
 # a log or a spreadsheet isn't summarized like prose (see "File kinds" in
-# .claude/agents/summarizator.md).
+# summarizator_agent.md).
 FILE_KINDS = {
     ".txt": "text",
     ".md": "text",
@@ -714,12 +718,33 @@ def find_claude():
     return executable
 
 
+@cache
+def agent_definition():
+    """The --agents JSON for the summarizator agent: AGENT_FILE's front
+    matter gives the description, the rest is the agent's prompt."""
+    text = AGENT_FILE.read_text(encoding="utf-8")
+    _before, front_matter, prompt = text.split("---\n", 2)
+    fields = dict(line.split(":", 1) for line in front_matter.splitlines() if ":" in line)
+    agent = {"description": fields["description"].strip(), "prompt": prompt.strip(), "tools": []}
+    return json.dumps({AGENT_NAME: agent})
+
+
+def claude_folder():
+    """Where Claude runs: Boring Stuff's own settings folder, so neither the
+    document's folder nor the install folder adds its project settings."""
+    folder = config_directory()
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def run_claude(executable, prompt):
     """One headless call to the summarizator agent; returns its reply."""
     result = subprocess.run(
         [
             executable,
             "-p",
+            "--agents",
+            agent_definition(),
             "--agent",
             AGENT_NAME,
             "--tools",
@@ -732,7 +757,7 @@ def run_claude(executable, prompt):
         text=True,
         encoding="utf-8",
         errors="replace",
-        cwd=REPO_ROOT,
+        cwd=claude_folder(),
     )
     reply = (result.stdout or "").strip()
     if result.returncode != 0 or not reply:
