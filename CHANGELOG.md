@@ -35,6 +35,8 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- **Text actions** in the taskbar Jump List, right after Boring admin
+  (re-run `boring-setup taskbar`). See issue #123.
 - `text-actions` - a window that runs a text command (decode/encode
   base64, pretty-print/minify JSON) on the clipboard's text, with a
   preview; best started from a global hotkey. The text commands are

@@ -51,10 +51,10 @@ automatically. See the `stats` command below to view it.
 
 ## Add Boring Stuff to Taskbar in windows
 A pinned taskbar shortcut ("B" icon): left-click runs `clipsave`, right-click
-shows a Jump List menu with **Boring admin** first, then `b64d`/`b64e`/
-`background`/`json-pretty` (pretty-print and minify)/`email-extract` - hover
-any item to see the command it runs. Boring admin opens its window with no
-console; each of the others opens a terminal window that shows the result
+shows a Jump List menu with **Boring admin** and **Text actions** first,
+then `b64d`/`b64e`/`background`/`json-pretty` (pretty-print and
+minify)/`email-extract` - hover any item to see the command it runs. Boring
+admin and Text actions open their window with no console; each of the others opens a terminal window that shows the result
 and closes itself after 60 seconds.
 
 One-time setup:
@@ -541,7 +541,8 @@ A small window that runs a text command on the clipboard's text, with a
 preview of the result before anything is written - decode or encode
 base64, pretty-print or minify JSON. See issue #121.
 
-Run command (best from a global hotkey - see "Global hotkeys" above):
+Run command (or **Text actions** in the taskbar Jump List; best from a
+global hotkey - see "Global hotkeys" above):
 
     text-actions
 

@@ -141,8 +141,11 @@ def test_main_uninstall_flag_calls_uninstall(monkeypatch):
     assert called == [True]
 
 
-def test_boring_admin_is_the_first_task():
-    assert setup_taskbar_icon.TASKS[0] == ("Boring admin", "boring-admin.exe", "boring-admin")
+def test_the_windows_come_first_boring_admin_then_text_actions():
+    assert setup_taskbar_icon.TASKS[:2] == [
+        ("Boring admin", "boring-admin.exe", "boring-admin"),
+        ("Text actions", "text-actions.exe", "text-actions"),
+    ]
 
 
 def test_make_link_runs_an_exe_directly_without_cmd():
@@ -165,7 +168,7 @@ def test_every_task_bat_has_a_launcher():
 def test_needed_commands_cover_the_launchers_and_boring_admin():
     needed = setup_taskbar_icon.needed_commands()
 
-    assert {"clipsave", "b64d", "json-pretty", "email-extract", "boring-admin"} <= set(needed)
+    assert {"clipsave", "b64d", "json-pretty", "email-extract", "boring-admin", "text-actions"} <= set(needed)
 
 
 def test_main_writes_the_launchers_and_uninstall_removes_them(monkeypatch):
@@ -235,6 +238,9 @@ def test_a_task_shows_its_commands_hotkey():
     hotkeys = {"boring-admin": "^!b", "b64d": "^!d", "json-pretty": "^!j"}
 
     assert setup_taskbar_icon.task_title("Boring admin", "boring-admin", hotkeys) == "Boring admin (Ctrl+Alt+B)"
+    assert setup_taskbar_icon.task_title("Text actions", "text-actions", {"text-actions": "^!t"}) == (
+        "Text actions (Ctrl+Alt+T)"
+    )
     assert setup_taskbar_icon.task_title("Decode base64 (b64d)", "b64d", hotkeys) == "Decode base64 (b64d, Ctrl+Alt+D)"
     assert setup_taskbar_icon.task_title("Minify JSON", "json-pretty -m", hotkeys) == "Minify JSON"
     assert setup_taskbar_icon.task_title("Set background", "background", hotkeys) == "Set background"
