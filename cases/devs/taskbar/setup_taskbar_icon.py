@@ -2,8 +2,8 @@
 # One-time setup for a "Boring" taskbar shortcut:
 #   - generates a B-lettered icon
 #   - creates Boring.lnk, whose default target runs clipsave
-#   - registers a Jump List (right-click menu) with Boring admin and the
-#     b64d/b64e/background/json-pretty/json-pretty -m/email-extract tasks,
+#   - registers a Jump List (right-click menu) with Boring admin, Text
+#     actions (issue #123) and the b64d/b64e/background/json-pretty/json-pretty -m/email-extract tasks,
 #     each with its command's global hotkey if it has one (issue #112)
 #
 # The .bat launchers it starts are written to ~/.boring-stuff/wrappers/ and
@@ -66,6 +66,7 @@ WRAPPERS = [
 # (display title in the Jump List, .bat or .exe to run, hover-tooltip command)
 TASKS = [
     ("Boring admin", "boring-admin.exe", "boring-admin"),
+    ("Text actions", "text-actions.exe", "text-actions"),  # windows first, then single commands
     ("Decode base64 (b64d)", "run_b64d.bat", "b64d"),
     ("Encode base64 (b64e)", "run_b64e.bat", "b64e"),
     ("Set background", "run_background.bat", "background"),
@@ -222,7 +223,7 @@ def main(argv=None):
         print("Right-click it in Explorer and choose 'Pin to taskbar' to finish setup.")
     print(
         "Left-click on the pinned icon runs clipsave; right-click shows the "
-        "Boring admin/b64d/b64e/background/json-pretty/email-extract menu."
+        "Boring admin/Text actions/b64d/b64e/background/json-pretty/email-extract menu."
     )
 
 
