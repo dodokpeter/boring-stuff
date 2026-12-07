@@ -1,4 +1,4 @@
-# boring-setup (issue #115): runs the taskbar or the Explorer menu setup.
+# boring-setup (issue #115): runs the taskbar, the Explorer menu or the hotkeys setup.
 
 import sys
 
@@ -15,7 +15,7 @@ def setups(monkeypatch):
     return calls
 
 
-@pytest.mark.parametrize("target", ["taskbar", "explorer-menu"])
+@pytest.mark.parametrize("target", ["taskbar", "explorer-menu", "hotkeys"])
 def test_runs_the_setup(setups, target):
     boring_setup.main([target])
 

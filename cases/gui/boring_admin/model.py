@@ -36,6 +36,7 @@ SECTION_TITLES = {
     "pinterest": "Pinterest",
     "openwebs": "Open webs",
     "policy": "Commands",
+    "hotkeys": "Hotkeys",
 }
 OTHER = "Other"
 

@@ -21,6 +21,7 @@ TIME = "time"
 DATE_FORMAT = "date_format"
 URL_GROUPS = "url_groups"
 COMMANDS = "commands"
+HOTKEYS = "hotkeys"
 
 
 # --- checks: each raises ValueError with a message for the user ----------------
@@ -111,6 +112,67 @@ def check_command_list(value):
             raise ValueError(f"'{name}' is not a command name.")
     if ALWAYS_ALLOWED_COMMAND in value:
         raise ValueError(f"{ALWAYS_ALLOWED_COMMAND} can't be switched off - it's how commands are switched back on.")
+
+
+# Global hotkeys (issue #109), written in AutoHotkey v2 notation: modifiers
+# ^ Ctrl, ! Alt, + Shift, # Win, then one key - "^!s" is Ctrl+Alt+S.
+HOTKEY_MODIFIERS = {"^": "Ctrl", "!": "Alt", "+": "Shift", "#": "Win"}
+HOTKEY_MODIFIER_ORDER = "^!+#"
+HOTKEY_KEY_ALIASES = {"esc": "escape", "del": "delete", "ins": "insert", "return": "enter"}
+HOTKEY_NAMED_KEYS = {
+    *(f"f{number}" for number in range(1, 25)),
+    *(f"numpad{number}" for number in range(10)),
+    "numpadadd", "numpadsub", "numpadmult", "numpaddiv", "numpaddot", "numpadenter",
+    "space", "tab", "enter", "escape", "backspace", "delete", "insert",
+    "home", "end", "pgup", "pgdn", "up", "down", "left", "right",
+    "printscreen", "pause", "appskey",
+}  # fmt: skip
+HOTKEY_PATTERN = re.compile(r"^([\^!+#]+)([A-Za-z0-9]+)$")
+
+
+def parse_hotkey(text):
+    """(modifiers in a fixed order, key in lower case) of an AutoHotkey
+    hotkey such as "^!s" - the form two hotkeys are compared in. Raises
+    ValueError for anything else."""
+    match = HOTKEY_PATTERN.match(text.strip()) if isinstance(text, str) else None
+    if not match:
+        raise ValueError(
+            f"'{text}' is not a hotkey - use modifiers ^ Ctrl, ! Alt, + Shift, # Win and one key, "
+            "e.g. ^!s for Ctrl+Alt+S."
+        )
+    modifiers, key = match.groups()
+    if len(set(modifiers)) != len(modifiers):
+        raise ValueError(f"'{text}' repeats a modifier.")
+    key = HOTKEY_KEY_ALIASES.get(key.lower(), key.lower())
+    if len(key) > 1 and key not in HOTKEY_NAMED_KEYS:
+        raise ValueError(f"'{text}': '{match.group(2)}' is not a key name (e.g. a letter, a digit, F5, Space, Home).")
+    return "".join(m for m in HOTKEY_MODIFIER_ORDER if m in modifiers), key
+
+
+def describe_hotkey(text):
+    """ "^!s" -> "Ctrl+Alt+S"."""
+    modifiers, key = parse_hotkey(text)
+    return "+".join([*(HOTKEY_MODIFIERS[m] for m in modifiers), key.upper() if len(key) == 1 else key.title()])
+
+
+def check_hotkeys(value):
+    """{command: hotkey} - every hotkey valid, none used twice, and every
+    command installed."""
+    if not isinstance(value, dict):
+        raise ValueError("Expected command: hotkey pairs, e.g. clipsave: ^!s")
+    from core.policy import installed_commands  # policy imports this module
+
+    known = installed_commands()
+    seen = {}
+    for command, hotkey in value.items():
+        if not isinstance(command, str) or not command.strip():
+            raise ValueError(f"Hotkey '{hotkey}' has no command.")
+        if command not in known:
+            raise ValueError(f"'{command}' is not a Boring Stuff command.")
+        parsed = parse_hotkey(hotkey)
+        if parsed in seen:
+            raise ValueError(f"{describe_hotkey(hotkey)} is used twice: for {seen[parsed]} and {command}.")
+        seen[parsed] = command
 
 
 # --- the registry --------------------------------------------------------------
@@ -293,6 +355,16 @@ SETTINGS = (
         "All commands are allowed by default.",
         ("every command",),
         check_command_list,
+    ),
+    Setting(
+        "hotkeys",
+        HOTKEYS,
+        {},
+        "Global hotkeys",
+        "Keyboard shortcuts that start a command from anywhere, e.g. clipsave: ^!s for Ctrl+Alt+S "
+        "(^ Ctrl, ! Alt, + Shift, # Win). Needs AutoHotkey v2; apply with boring-setup hotkeys.",
+        ("boring-setup",),
+        check_hotkeys,
     ),
 )
 

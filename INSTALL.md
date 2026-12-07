@@ -108,6 +108,7 @@ Each of these is opt-in, and each has `--uninstall`.
 | :--- | :--- |
 | Taskbar icon with a Jump List (Boring admin, b64d, ...) | `boring-setup taskbar` |
 | **Boring** submenu in the Explorer right-click menu | `boring-setup explorer-menu` |
+| Global hotkeys from the `hotkeys` setting (needs AutoHotkey v2) | `boring-setup hotkeys` |
 | Daily run of the `batch` queue | `batch-schedule` |
 
 They point at the commands of the install that ran them. Run them again
@@ -164,6 +165,10 @@ Then read [CHANGELOG.md](CHANGELOG.md):
 
    ```powershell
    boring-setup explorer-menu --uninstall
+   ```
+
+   ```powershell
+   boring-setup hotkeys --uninstall
    ```
 
    ```powershell

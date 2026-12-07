@@ -100,6 +100,9 @@ class Card(ctk.CTkFrame):
         if kind == registry.COMMANDS:
             self.build_commands()
             return
+        if kind == registry.HOTKEYS:
+            self.build_hotkeys()
+            return
         if kind == registry.CHOICE_OR_TEXT:
             self.field = ctk.CTkComboBox(self.control, values=list(self.entry.setting.choices), command=self.typed)
             self.field.set(self.value_text())
@@ -155,6 +158,65 @@ class Card(ctk.CTkFrame):
             text = note or policy.command_description(target)
             ctk.CTkLabel(row, text=text, text_color=MUTED, anchor="w").pack(side="left", fill="x", expand=True)
             self.switches[name] = switch
+
+    def build_hotkeys(self):
+        """One row per hotkey: the command, the hotkey and what it means
+        (issue #109)."""
+        self.hotkey_rows = []
+        self.hotkeys_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
+        self.hotkeys_frame.pack(fill="x")
+        for command, hotkey in (self.model.value(self.entry.key) or {}).items():
+            self.add_hotkey_row(command, hotkey)
+        ctk.CTkButton(self.control, text="+ Hotkey", width=90, command=lambda: self.add_hotkey_row("", "")).pack(
+            anchor="w", pady=(6, 0)
+        )
+
+    def add_hotkey_row(self, command, hotkey):
+        row = ctk.CTkFrame(self.hotkeys_frame, fg_color="transparent")
+        row.pack(fill="x", pady=2)
+        names = list(policy.installed_commands())
+        command_box = ctk.CTkComboBox(row, values=names, width=180, command=lambda _v: self.hotkeys_changed())
+        command_box.set(command)
+        command_box.pack(side="left")
+        hotkey_entry = ctk.CTkEntry(row, width=110, placeholder_text="^!s")
+        if hotkey:
+            hotkey_entry.insert(0, hotkey)
+        hotkey_entry.pack(side="left", padx=(6, 0))
+        meaning = ctk.CTkLabel(row, text="", text_color=MUTED, width=150, anchor="w")
+        meaning.pack(side="left", padx=(8, 0))
+        record = (row, command_box, hotkey_entry, meaning)
+        ctk.CTkButton(row, text="Remove", width=70, command=lambda: self.remove_hotkey_row(record)).pack(
+            side="left", padx=(6, 0)
+        )
+        for widget in (command_box, hotkey_entry):
+            widget.bind("<KeyRelease>", lambda _e: self.hotkeys_changed())
+        self.hotkey_rows.append(record)
+        self.show_hotkey_meaning(record)
+
+    def remove_hotkey_row(self, record):
+        record[0].destroy()
+        self.hotkey_rows.remove(record)
+        self.hotkeys_changed()
+
+    def show_hotkey_meaning(self, record):
+        try:
+            text = registry.describe_hotkey(record[2].get())
+        except ValueError:
+            text = ""
+        record[3].configure(text=text)
+
+    def hotkeys_changed(self):
+        value = {}
+        for record in self.hotkey_rows:
+            command, hotkey = record[1].get().strip(), record[2].get().strip()
+            self.show_hotkey_meaning(record)
+            if command or hotkey:
+                value[command] = hotkey
+        if value:
+            self.model.set_value(self.entry.key, value)
+        else:
+            self.model.reset(self.entry.key)  # no hotkeys is the default
+        self.changed()
 
     def command_switched(self, name):
         self.model.set_command_allowed(name, bool(self.switches[name].get()))
