@@ -18,6 +18,12 @@ not backfilled here.
 ## [Unreleased]
 
 ### Breaking
+- `batch` runs only boring-stuff commands from `toProcess.txt`, without a
+  shell: any other line (`git pull`, `python x.py`, pipes, redirects, `&`)
+  is no longer run - it is logged as a failure with the reason, and the
+  queue goes on. Whoever could write to the cloud folder could otherwise
+  run anything on this PC. `batch --dry-run` shows which lines would be
+  refused. See issue #107.
 - `set-wallpaper` renamed to `background`.
 - `youtube` renamed to `yt` (module file `cases/webs/youtube.py` renamed to
   `cases/webs/yt.py` to match). `youtube` no longer runs.
