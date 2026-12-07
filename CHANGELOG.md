@@ -9,8 +9,8 @@ change and gets its own line under that heading - not folded into
 convention exists for: it silently broke the live taskbar Jump List for
 anyone who'd already run `setup_taskbar_icon.py`, and nothing said so
 anywhere until it broke. When you see a Breaking entry, re-run
-`cases/devs/taskbar/setup_taskbar_icon.py` if the changed command was one
-of the ones registered there.
+`boring-setup taskbar` (and `boring-setup explorer-menu`) if the changed
+command was one of the ones registered there.
 
 This file starts tracking from here - earlier history lives in `git log`,
 not backfilled here.
@@ -18,6 +18,12 @@ not backfilled here.
 ## [Unreleased]
 
 ### Breaking
+- The taskbar Jump List and the Explorer menu start `.bat` launchers that
+  setup now writes to `~\.boring-stuff\wrappers` - the ones in
+  `cases/devs/taskbar/` and `cases/devs/explorer_menu/` are gone. **After
+  upgrading, re-run `boring-setup taskbar` and
+  `boring-setup explorer-menu`**, or their items stop working (a pinned
+  Boring icon is updated by the re-run). See issue #115.
 - `batch` runs only boring-stuff commands from `toProcess.txt`, without a
   shell: any other line (`git pull`, `python x.py`, pipes, redirects, `&`)
   is no longer run - it is logged as a failure with the reason, and the
@@ -29,6 +35,13 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `uv tool install git+https://github.com/dodokpeter/boring-stuff` is now
+  a supported install, next to the git clone (which stays the way to
+  develop). New `boring-setup taskbar|explorer-menu [--uninstall]` sets up
+  the Windows integration from either install. The `summarizator` agent
+  definition moved into the package (`cases/devs/summarizator_agent.md`)
+  and is passed to `claude` directly, so it no longer needs the repo as its
+  working directory. See issue #115.
 - `INSTALL.md`: how to install on a new PC, put the commands on `PATH`,
   add the optional Windows integration, move settings from another computer,
   upgrade and uninstall. The git clone stays the one supported install -

@@ -29,18 +29,23 @@
 # was only caught when splitfiles's entry didn't show up either - see
 # issue #67.
 #
-# Run: uv run python cases/devs/explorer_menu/setup_explorer_menu.py
-# Run with --uninstall to remove the registered menu again.
+# Every item starts a .bat launcher, written to ~/.boring-stuff/wrappers/
+# and pointing at the commands of the Python that runs this setup
+# (core/wrappers.py, issue #115) - so it works from a git clone and after
+# `uv tool install`. Re-run it after moving or reinstalling Boring Stuff.
+#
+# Run: boring-setup explorer-menu
+# Run with --uninstall to remove the registered menu and launchers again.
 
 import argparse
 import os
+import sys
 import winreg
 from pathlib import Path
 
 from core.icon import generate_icon
+from core.wrappers import Wrapper, missing_commands, remove_wrappers, wrapper_path, write_wrappers
 
-MENU_DIR = Path(__file__).resolve().parent
-REPO_ROOT = MENU_DIR.parent.parent.parent
 ICON_PATH = Path.home() / ".boring-stuff" / "boring.ico"
 
 SUBMENU_NAME = "Boring"
@@ -117,6 +122,36 @@ def build_file_only_items():
 
 FILE_ONLY_ITEMS_BY_EXTENSION = build_file_only_items()
 
+# The launcher behind each item, by its file name.
+WRAPPERS = [
+    Wrapper("run_move_to_share.bat", "move-to", '-s "%~1"', title="move-to -s"),
+    Wrapper("run_move_to_output.bat", "move-to", '-o "%~1"', title="move-to -o"),
+    Wrapper("run_daterename.bat", "daterename", '"%~1"'),
+    Wrapper("run_daterename_exif.bat", "daterename", '--exif "%~1"', title="daterename --exif"),
+    Wrapper("run_makezip.bat", "makezip", '"%~1"'),
+    Wrapper("run_joinfiles.bat", "joinfiles", '"%~1"'),
+    Wrapper("run_mp4to3.bat", "mp4to3", '"%~1"'),
+    Wrapper("run_splitfiles.bat", "splitfiles", '"%~1"'),
+    Wrapper("run_email_extract_file.bat", "email-extract", '"%~1"'),
+    Wrapper("run_negative.bat", "negative", '"%~1"'),
+    Wrapper(
+        "run_summarizator.bat",
+        "summarizator",
+        '--collect "%~1"',
+        comments=(
+            "Explorer starts this once per selected file - the first one collects the",
+            "other paths, the rest hand theirs over and exit with code 3 (see issue #85).",
+        ),
+        handed_over_exit_code=3,
+    ),
+    Wrapper(
+        SENDTO_BAT,
+        "summarizator",
+        "%*",
+        comments=('"Send to" target: all selected files arrive as arguments of one call.',),
+    ),
+]
+
 
 def typed_submenu_name():
     """Verb key for the per-extension submenu. It must differ from
@@ -156,7 +191,7 @@ def register_boring_submenu(class_key_path, items, verb_name=None, applies_to=No
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, item_key_path) as item_key:
             winreg.SetValueEx(item_key, "MUIVerb", 0, winreg.REG_SZ, label)
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, f"{item_key_path}\\command") as command_key:
-            bat_path = MENU_DIR / bat_filename
+            bat_path = wrapper_path(bat_filename)
             winreg.SetValueEx(command_key, None, 0, winreg.REG_SZ, f'"{bat_path}" "%1"')
 
 
@@ -180,9 +215,9 @@ def create_sendto_shortcut():
     link = pythoncom.CoCreateInstance(
         shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLinkW
     )
-    link.SetPath(str(MENU_DIR / SENDTO_BAT))
+    link.SetPath(str(wrapper_path(SENDTO_BAT)))
     link.SetIconLocation(str(ICON_PATH), 0)
-    link.SetWorkingDirectory(str(REPO_ROOT))
+    link.SetWorkingDirectory(str(Path.home()))
     link.SetDescription("Summarize the selected files into one summary (summarizator)")
     SENDTO_DIR.mkdir(parents=True, exist_ok=True)
     link.QueryInterface(pythoncom.IID_IPersistFile).Save(str(sendto_shortcut_path()), True)
@@ -194,6 +229,7 @@ def remove_sendto_shortcut():
 
 def register_all():
     generate_icon(ICON_PATH)
+    write_wrappers(WRAPPERS)
     # Start clean, so keys from an older layout (e.g. the colliding
     # per-extension "Boring" key - see typed_submenu_name()) or from
     # since-removed items don't linger after a re-run.
@@ -243,17 +279,25 @@ def remove_registrations():
 def uninstall():
     remove_registrations()
     remove_sendto_shortcut()
+    remove_wrappers(WRAPPERS)
     print(f"Removed the '{SUBMENU_LABEL}' Explorer context menu and the '{SENDTO_LABEL}' Send to shortcut.")
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Set up (or remove) the 'Boring' Explorer right-click submenu")
-    parser.add_argument("--uninstall", action="store_true", help="remove the registered menu instead of installing it")
+    parser.add_argument(
+        "--uninstall", action="store_true", help="remove the registered menu and launchers instead of installing them"
+    )
     args = parser.parse_args(argv)
 
     if args.uninstall:
         uninstall()
         return
+
+    missing = missing_commands(wrapper.command for wrapper in WRAPPERS)
+    if missing:
+        print(f"Not installed: {', '.join(missing)} - run uv sync (or reinstall Boring Stuff) first.")
+        sys.exit(1)
 
     register_all()
     print(f"Registered the '{SUBMENU_LABEL}' Explorer context menu (files and folders).")

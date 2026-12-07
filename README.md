@@ -8,23 +8,26 @@ Linux.
 
 ## ⚡ Install
 
-See **[INSTALL.md](INSTALL.md)** - installing on a new PC, putting the
-commands on `PATH`, the optional taskbar / Explorer menu / scheduled batch,
-moving settings from another computer, upgrading and uninstalling.
+See **[INSTALL.md](INSTALL.md)** - installing on a new PC (as a tool, or
+from a git clone to work on it), the optional taskbar / Explorer menu /
+scheduled batch, moving settings from another computer, upgrading and
+uninstalling.
 
-In short:
+In short, to use the commands:
 
 ```powershell
 winget install Git.Git
 winget install astral-sh.uv
-git clone https://github.com/dodokpeter/boring-stuff.git C:\Projects\boring-stuff
-cd C:\Projects\boring-stuff
-uv sync
-./setup.ps1
+uv tool install git+https://github.com/dodokpeter/boring-stuff
+uv tool update-shell
 ```
 
-Upgrading: `git pull`, `uv sync`, then check [CHANGELOG.md](CHANGELOG.md)
-for anything under **Breaking**.
+To work on Boring Stuff: `git clone` it, then `uv sync` and `./setup.ps1`
+in the clone.
+
+Upgrading: `uv tool upgrade boring-stuff` (or `git pull` and `uv sync` in
+a clone), then check [CHANGELOG.md](CHANGELOG.md) for anything under
+**Breaking**.
 
 ---
 

@@ -54,6 +54,7 @@ makezip = "cases.wins.makezip:main"
 daterename = "cases.wins.daterename:main"
 summarizator = "cases.devs.summarizator:main"
 config-backup = "cases.devs.config_backup:main"
+boring-setup = "cases.devs.boring_setup:main"
 
 # Windowed apps: uv sync makes a .exe for each that starts without a console.
 [project.gui-scripts]
@@ -62,6 +63,11 @@ boring-admin = "cases.gui.boring_admin.app:main"
 [tool.setuptools.packages.find]
 include = ["cases*", "core*", "scripts*"]
 namespaces = true
+
+# Non-Python files the commands need at run time - without this they are
+# left out of a non-editable install (`uv tool install`, issue #115).
+[tool.setuptools.package-data]
+"cases.devs" = ["summarizator_agent.md"]
 
 [tool.uv]
 package = true

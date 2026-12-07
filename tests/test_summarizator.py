@@ -2,6 +2,7 @@
 # `claude` call goes through a fake subprocess.run that records what it was
 # given and replies with a canned summary.
 
+import json
 import re
 import subprocess
 import threading
@@ -339,7 +340,7 @@ def test_single_overlong_line_is_cut_after_a_sentence():
 # --- calling Claude ------------------------------------------------------------
 
 
-def test_claude_is_called_headless_with_the_agent_no_tools_repo_root_and_stdin(tmp_path, claude):
+def test_claude_is_called_headless_with_the_agent_no_tools_and_stdin(tmp_path, claude):
     path = tmp_path / "notes.txt"
     path.write_text("Jana sends the budget by Friday.", encoding="utf-8")
 
@@ -351,6 +352,8 @@ def test_claude_is_called_headless_with_the_agent_no_tools_repo_root_and_stdin(t
     assert call["cmd"] == [
         "C:\\fake\\claude.exe",
         "-p",
+        "--agents",
+        summarizator.agent_definition(),
         "--agent",
         "summarizator",
         "--tools",
@@ -358,8 +361,9 @@ def test_claude_is_called_headless_with_the_agent_no_tools_repo_root_and_stdin(t
         "--strict-mcp-config",
         "--no-session-persistence",
     ]
-    assert call["cwd"] == summarizator.REPO_ROOT
-    assert (Path(call["cwd"]) / ".claude" / "agents" / "summarizator.md").is_file()
+    # Boring Stuff's own folder - not the document's, not the install's.
+    assert call["cwd"] == Path.home() / ".boring-stuff"
+    assert Path(call["cwd"]).is_dir()
     assert "Document: notes.txt" in call["input"]
     assert "<document>\nJana sends the budget by Friday.\n</document>" in call["input"]
     assert "Output language: English" in call["input"]  # detected, then passed explicitly
@@ -378,11 +382,22 @@ def test_configured_language_is_passed_to_the_agent(tmp_path, claude):
 
 
 def test_agent_definition_has_no_tools():
-    text = (summarizator.REPO_ROOT / ".claude" / "agents" / "summarizator.md").read_text(encoding="utf-8")
+    text = summarizator.AGENT_FILE.read_text(encoding="utf-8")
 
     assert "name: summarizator" in text
     assert "tools: []" in text
     assert "## Summary" in text and "## Next actions" in text
+
+
+def test_agent_definition_is_passed_as_json_without_the_front_matter():
+    agents = json.loads(summarizator.agent_definition())
+
+    agent = agents["summarizator"]
+    assert agent["description"].startswith("Summarizes the text of a document")
+    assert agent["tools"] == []
+    assert agent["prompt"].startswith("You summarize documents for a busy reader.")
+    assert "name: summarizator" not in agent["prompt"]
+    assert "## Next actions" in agent["prompt"]
 
 
 # --- output --------------------------------------------------------------------
@@ -643,7 +658,7 @@ def test_safety_cap_message_says_where_to_raise_it(tmp_path, monkeypatch, claude
 
 
 def test_agent_translates_the_section_headings():
-    text = (summarizator.REPO_ROOT / ".claude" / "agents" / "summarizator.md").read_text(encoding="utf-8")
+    text = summarizator.AGENT_FILE.read_text(encoding="utf-8")
 
     assert "## Zhrnutie" in text and "## Ďalšie kroky" in text
     assert "never leave them in" in text
