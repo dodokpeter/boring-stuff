@@ -21,6 +21,20 @@ def fixed_now(monkeypatch):
     monkeypatch.setattr(batch, "datetime", FixedDateTime)
 
 
+FAKE_COMMANDS = {"cmd-a", "cmd-b", "cmd-c", "bad-cmd", "good-cmd"}
+
+
+@pytest.fixture(autouse=True)
+def fake_commands(request, monkeypatch):
+    """Most tests queue made-up command names: treat them as installed
+    boring-stuff commands whose executable is just their name. Tests marked
+    real_commands use the real lookup (and the real noop)."""
+    if request.node.get_closest_marker("real_commands"):
+        return
+    monkeypatch.setattr(batch, "queueable_commands", lambda: set(FAKE_COMMANDS))
+    monkeypatch.setattr(batch, "find_executable", lambda name: name)
+
+
 # --- read_queue / write_queue ---
 
 
@@ -114,7 +128,7 @@ def test_runs_commands_in_order(tmp_path, monkeypatch):
     exit_code = batch.process_queue_file(tmp_path)
 
     assert exit_code == 0
-    assert calls == ["cmd-a", "cmd-b", "cmd-c"]
+    assert calls == [["cmd-a"], ["cmd-b"], ["cmd-c"]]
 
 
 def test_successful_command_appends_to_processed_log(tmp_path, monkeypatch):
@@ -190,7 +204,7 @@ def test_logs_are_appended_across_multiple_runs_same_day(tmp_path, monkeypatch):
 def test_continues_running_after_a_failure(tmp_path, monkeypatch):
     (tmp_path / "toProcess.txt").write_text("bad-cmd\ngood-cmd\n", encoding="utf-8")
     monkeypatch.setattr(
-        batch.subprocess, "run", lambda line, **kw: fake_result(returncode=1 if line == "bad-cmd" else 0)
+        batch.subprocess, "run", lambda line, **kw: fake_result(returncode=1 if line == ["bad-cmd"] else 0)
     )
 
     batch.process_queue_file(tmp_path)
@@ -217,7 +231,7 @@ def test_queue_is_rewritten_before_the_next_command_starts(tmp_path, monkeypatch
     seen_before_second_call = []
 
     def fake_run(line, **kw):
-        if line == "cmd-b":
+        if line == ["cmd-b"]:
             seen_before_second_call.append(batch.read_queue(queue_path))
         return fake_result()
 
@@ -326,6 +340,7 @@ def test_main_dry_run_flag_is_wired_up(tmp_path, monkeypatch):
 # --- end-to-end against real noop subprocesses ---
 
 
+@pytest.mark.real_commands
 def test_end_to_end_with_real_noop_and_noop_fail_subprocesses(tmp_path):
     (tmp_path / "toProcess.txt").write_text("noop\nnoop --fail\n", encoding="utf-8")
 
@@ -344,3 +359,117 @@ def test_end_to_end_with_real_noop_and_noop_fail_subprocesses(tmp_path):
     assert "noop --fail" in errors_logs
     assert "exit code: 1" in errors_logs
     assert "failing as requested" in errors_logs
+
+
+# --- only boring-stuff commands run (issue #107) ---
+
+
+@pytest.mark.real_commands
+def test_queueable_commands_are_this_projects_console_commands_without_batch():
+    names = batch.queueable_commands()
+
+    assert {"yt", "noop", "config-backup", "batch-schedule"} <= names
+    assert "batch" not in names
+    assert "boring-admin" not in names  # a windowed app, not a console command
+    assert "python" not in names and "cmd" not in names
+
+
+@pytest.mark.real_commands
+def test_find_executable_looks_only_in_the_projects_scripts_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(batch, "scripts_folder", lambda: tmp_path)
+    monkeypatch.setenv("PATH", str(Path(batch.sys.executable).parent))  # noop is on PATH, but not in tmp_path
+
+    assert batch.find_executable("noop") is None
+
+
+@pytest.mark.parametrize(
+    ("line", "words"),
+    [
+        ("cmd-a", ["cmd-a"]),
+        (r'cmd-a "C:\My Files\report.pdf" --flag', ["cmd-a", r"C:\My Files\report.pdf", "--flag"]),
+        (r"cmd-a C:\temp\a.txt", ["cmd-a", r"C:\temp\a.txt"]),
+        ("cmd-a 'two words'", ["cmd-a", "two words"]),
+    ],
+)
+def test_split_line_keeps_quoted_words_and_windows_paths(line, words):
+    assert batch.split_line(line) == words
+
+
+@pytest.mark.parametrize(
+    ("line", "reason"),
+    [
+        ("calc", "'calc' is not a boring-stuff command"),
+        ("python -c print(1)", "'python' is not a boring-stuff command"),
+        ("batch", "batch can't be queued"),
+        ('cmd-a "unclosed', "can't read the line"),
+    ],
+)
+def test_lines_that_are_not_boring_stuff_commands_are_refused(line, reason):
+    result = batch.resolve_line(line)
+
+    assert isinstance(result, batch.Refused)
+    assert reason in result.reason
+
+
+def test_a_command_missing_from_the_scripts_folder_is_refused(monkeypatch):
+    monkeypatch.setattr(batch, "find_executable", lambda name: None)
+
+    result = batch.resolve_line("cmd-a")
+
+    assert isinstance(result, batch.Refused)
+    assert "is not installed" in result.reason
+
+
+def test_the_command_is_started_from_its_own_path_without_a_shell(tmp_path, monkeypatch):
+    (tmp_path / "toProcess.txt").write_text('cmd-a "x y" & calc\n', encoding="utf-8")
+    monkeypatch.setattr(batch, "find_executable", lambda name: rf"C:\venv\Scripts\{name}.exe")
+    calls = []
+    monkeypatch.setattr(batch.subprocess, "run", lambda args, **kw: calls.append((args, kw)) or fake_result())
+
+    batch.process_queue_file(tmp_path)
+
+    args, kwargs = calls[0]
+    assert args == [r"C:\venv\Scripts\cmd-a.exe", "x y", "&", "calc"]  # "&" is just an argument
+    assert not kwargs.get("shell")
+
+
+def test_a_refused_line_is_logged_and_removed_and_the_queue_goes_on(tmp_path, monkeypatch, capsys):
+    (tmp_path / "toProcess.txt").write_text("calc\ncmd-a\n", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(batch.subprocess, "run", lambda args, **kw: calls.append(args) or fake_result())
+
+    assert batch.process_queue_file(tmp_path) == 0
+
+    assert calls == [["cmd-a"]]
+    assert batch.read_queue(tmp_path / "toProcess.txt") == []
+    logs = tmp_path / "logs"
+    assert (logs / "2026-09-01_errors.txt").read_text(encoding="utf-8") == "calc\n"
+    assert (logs / "2026-09-01_processed.txt").read_text(encoding="utf-8") == "cmd-a\n"
+    diagnostics = (logs / "2026-09-01_errors_logs.txt").read_text(encoding="utf-8")
+    assert "[2026-09-01 10:15:32] calc\nnot run: 'calc' is not a boring-stuff command" in diagnostics
+    assert "not run: 'calc' is not a boring-stuff command" in capsys.readouterr().out
+
+
+def test_dry_run_marks_the_lines_that_would_not_run(tmp_path, monkeypatch, capsys):
+    (tmp_path / "toProcess.txt").write_text("cmd-a\ndel /q C:/x\n", encoding="utf-8")
+    monkeypatch.setattr(batch.subprocess, "run", lambda *a, **kw: pytest.fail("dry run ran something"))
+
+    batch.process_queue_file(tmp_path, dry_run=True)
+
+    out = capsys.readouterr().out
+    assert "  cmd-a\n" in out
+    assert "del /q C:/x    <- not run: 'del' is not a boring-stuff command" in out
+
+
+@pytest.mark.real_commands
+def test_end_to_end_a_shell_command_in_the_queue_does_not_run(tmp_path):
+    marker = tmp_path / "pwned.txt"
+    (tmp_path / "toProcess.txt").write_text(f'noop & echo x > "{marker}"\necho x > "{marker}"\n', encoding="utf-8")
+
+    batch.process_queue_file(tmp_path)
+
+    assert not marker.exists()
+    errors = (tmp_path / "logs" / "2026-09-01_errors.txt").read_text(encoding="utf-8")
+    assert errors.startswith("echo x")
+    processed = (tmp_path / "logs" / "2026-09-01_processed.txt").read_text(encoding="utf-8")
+    assert processed.startswith("noop &")  # noop ran, with "&", "echo", ... as ignored arguments

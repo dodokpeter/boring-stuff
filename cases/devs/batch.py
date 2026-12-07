@@ -14,6 +14,15 @@
 # can carry comments/spacing. A failing command is logged and the run
 # continues with the next line - it does not stop the batch.
 #
+# Only boring-stuff commands run (issue #107). The queue lives in a
+# cloud-synced folder, so whoever can write to that folder must not be able
+# to run anything else on this PC: a line is split into words without a
+# shell (no pipes, redirects, "&" or %VARIABLES%), its first word must be an
+# installed boring-stuff command, and that command is started from this
+# project's own scripts folder - never looked up on PATH. Any other line is
+# not run; it is logged as a failure with the reason. `batch` itself can't
+# be queued (it would run the same queue again).
+#
 # Logging, per calendar day, in <cloud.folder>/logs/ (created if missing,
 # always appended to, never truncated):
 #   <yyyy-mm-dd>_processed.txt      one line per command that exited 0
@@ -30,18 +39,23 @@
 # (core/cloud.py) - no separate config of its own.
 
 import argparse
+import shlex
 import subprocess
 import sys
 import time
+from dataclasses import dataclass
 from datetime import datetime
+from importlib import metadata
+from pathlib import Path
 
 from core.cloud import load_cloud_folder
 from core.configuration.user_conf import MissingConfigError
-from core.policy import ensure_allowed
+from core.policy import DISTRIBUTION, ensure_allowed
 from core.stats import record_usage
 
 QUEUE_FILE_NAME = "toProcess.txt"
 LOGS_FOLDER_NAME = "logs"
+NOT_QUEUEABLE = frozenset({"batch"})  # it would run the same queue again
 
 
 def read_queue(queue_path):
@@ -98,6 +112,10 @@ def append_line(path, line):
 
 
 def append_error_diagnostics(path, line, result, timestamp):
+    if isinstance(result, Refused):
+        with path.open("a", encoding="utf-8") as f:
+            f.write(f"[{timestamp}] {line}\nnot run: {result.reason}\n\n")
+        return
     parts = [f"[{timestamp}] {line}", f"exit code: {result.returncode}", "stderr:", result.stderr or "(empty)"]
     if result.stdout:
         parts.append("stdout:")
@@ -106,11 +124,79 @@ def append_error_diagnostics(path, line, result, timestamp):
         f.write("\n".join(parts) + "\n\n")
 
 
+@dataclass(frozen=True)
+class Refused:
+    """A queue line that is not run, and why."""
+
+    reason: str
+    returncode = None
+
+
+def queueable_commands():
+    """Names of the boring-stuff commands a queue line may start: every
+    console command of this project (noop included - batch's own tests use
+    it), except batch itself."""
+    names = set()
+    for entry in metadata.entry_points(group="console_scripts"):
+        if entry.dist is not None and entry.dist.name == DISTRIBUTION:
+            names.add(entry.name)
+    return names - NOT_QUEUEABLE
+
+
+def scripts_folder():
+    """The folder this project's command executables live in - the one the
+    running Python is in (.venv/Scripts on Windows, .venv/bin elsewhere)."""
+    return Path(sys.executable).parent
+
+
+def find_executable(name):
+    """The full path of command `name` in this project's scripts folder, or
+    None. Never searches PATH or the current directory (shutil.which would
+    look in the current directory first on Windows)."""
+    candidate = scripts_folder() / (f"{name}.exe" if sys.platform == "win32" else name)
+    return str(candidate) if candidate.is_file() else None
+
+
+def split_line(line):
+    """The words of a queue line, the way cmd.exe would see them: quotes
+    group words with spaces and are then removed; backslashes stay as they
+    are, so Windows paths work. ValueError for an unclosed quote."""
+    words = []
+    for word in shlex.split(line, posix=False):
+        if len(word) >= 2 and word[0] == word[-1] and word[0] in "\"'":
+            word = word[1:-1]
+        words.append(word)
+    return words
+
+
+def resolve_line(line):
+    """The argument list to run for a queue line, or Refused with the
+    reason it is not run."""
+    try:
+        words = split_line(line)
+    except ValueError:
+        return Refused("can't read the line (an unclosed quote?)")
+    if not words:
+        return Refused("empty line")
+    name = words[0]
+    if name in NOT_QUEUEABLE:
+        return Refused(f"{name} can't be queued - it would run the same queue again")
+    if name not in queueable_commands():
+        return Refused(f"'{name}' is not a boring-stuff command - only boring-stuff commands run from the queue")
+    executable = find_executable(name)
+    if executable is None:
+        return Refused(f"'{name}' is not installed in {scripts_folder()} - run uv sync")
+    return [executable, *words[1:]]
+
+
 def run_command_line(line):
-    """Run one queue line through the shell (so it can use pipes,
-    redirects, and quoted Windows paths the way it would if typed
-    directly), capturing its output rather than streaming it."""
-    return subprocess.run(line, shell=True, capture_output=True, text=True)
+    """Run one queue line - a boring-stuff command, without a shell -
+    capturing its output rather than streaming it. Returns the completed
+    process, or Refused if the line isn't run at all."""
+    args = resolve_line(line)
+    if isinstance(args, Refused):
+        return args
+    return subprocess.run(args, capture_output=True, text=True)
 
 
 def process_queue_file(cloud_folder, dry_run=False):
@@ -130,7 +216,9 @@ def process_queue_file(cloud_folder, dry_run=False):
     if dry_run:
         print("Would run, in order:")
         for line in lines:
-            print(f"  {line}")
+            args = resolve_line(line)
+            note = f"    <- not run: {args.reason}" if isinstance(args, Refused) else ""
+            print(f"  {line}{note}")
         return 0
 
     logs_dir = cloud_folder / LOGS_FOLDER_NAME
@@ -150,7 +238,10 @@ def process_queue_file(cloud_folder, dry_run=False):
             print("  ok (exit 0)")
             append_line(paths["processed"], line)
         else:
-            print(f"  failed (exit {result.returncode})")
+            if isinstance(result, Refused):
+                print(f"  not run: {result.reason}")
+            else:
+                print(f"  failed (exit {result.returncode})")
             append_line(paths["errors"], line)
             append_error_diagnostics(paths["errors_logs"], line, result, now.strftime("%Y-%m-%d %H:%M:%S"))
 

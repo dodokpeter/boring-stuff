@@ -126,6 +126,20 @@ Each command's line is removed from the queue as it completes (success or
 failure), rewritten atomically after every command - a re-run picks up
 where the last one stopped instead of re-running everything.
 
+**Only boring-stuff commands run.** The queue lives in a cloud-synced
+folder, so anyone who can write to that folder must not be able to run
+just anything on this PC. Each line is split into words without a shell -
+quotes group words with spaces, but pipes, redirects, `&` and `%VARIABLES%`
+mean nothing. The first word must be a boring-stuff command (not `batch`
+itself), and it is started from this project's own `.venv\Scripts`,
+never looked up on `PATH`. Any other line (`git pull`, `python x.py`,
+`del ...`) is not run: it goes to the errors log with the reason, and the
+queue continues. `batch --dry-run` marks such lines in advance.
+
+    yt https://youtu.be/... -c                    runs
+    summarizator "C:\My Files\report.pdf"         runs
+    git pull                                      not run - not a boring-stuff command
+
 Run command:
 
     batch             run the queue

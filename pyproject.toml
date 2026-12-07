@@ -76,6 +76,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["real_commands: batch tests that use the real command lookup (tests/test_batch.py)"]
 
 [tool.coverage.run]
 source = ["cases", "core", "scripts"]
