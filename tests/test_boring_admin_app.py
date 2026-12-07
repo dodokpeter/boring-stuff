@@ -56,3 +56,15 @@ def test_an_edit_is_saved(app):
     assert app.model.value("summarizator.maxParts") == 81
     app.save()
     assert "maxParts: 81" in app.model.path.read_text(encoding="utf-8")
+
+
+def test_a_command_is_switched_off_with_its_switch(app):
+    app.select("Commands")
+    card = next(c for c in cards(app) if c.entry.key == "policy.disabled")
+
+    assert card.switches["yt"].get() == 1
+    assert card.switches["boring-admin"].cget("state") == "disabled"
+
+    card.switches["yt"].toggle()
+
+    assert app.model.value("policy.disabled") == ["yt"]

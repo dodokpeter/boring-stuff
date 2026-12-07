@@ -17,6 +17,30 @@ required value is asked for on first use and saved. Comments you add to the
 file (`# ...`) stay in place, along with the key order and blank lines, when
 a command saves a value.
 
+## Switching commands off on this device
+
+Every command is allowed by default. A command that isn't allowed on this
+machine (e.g. because of a company policy) can be switched off in **Boring
+admin -> Commands**, or by hand in `~/.boring-stuff/BoringStuff.yml`:
+
+    policy:
+      disabled:
+      - yt
+      - summarizator
+
+A switched-off command prints `<command>: not allowed to run on this
+device`, exits with code 1 and does nothing else (no usage is recorded) -
+however it's started: from a terminal, the Explorer menu, Send to, the
+taskbar Jump List or a `batch` queue (where it's logged as a failed line);
+the scheduled `batch` run doesn't start when `batch` is switched off. A
+windowed app shows the message in a message box. Menu entries stay
+visible. `boring-admin` can't be switched off - it's how commands are
+switched back on. A missing or unreadable config switches nothing off.
+
+This is a convenience switch for following a policy, not a security
+control: whoever can edit the YAML can switch a command back on. See issue
+#103.
+
 ## Usage tracking
 
 Every command (except the test-only `noop`) records one line to
@@ -367,6 +391,8 @@ open window to the front. An error that stops it is shown in a message box.
   was opened, Boring admin asks whether to overwrite it or reload.
 - **Search** finds settings by label, key or description; **Open YAML**
   opens the file itself, **Reload** re-reads it.
+- **Commands** has a switch for every installed command - see "Switching
+  commands off on this device" above.
 
 See issue #98.
 

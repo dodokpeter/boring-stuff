@@ -28,6 +28,7 @@ from core.cloud import (
 )
 from core.configuration.user_conf import MissingConfigError
 from core.files import unique_path
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
@@ -42,6 +43,7 @@ def move_path(source, destination_root):
 
 
 def main(argv=None):
+    ensure_allowed("move-to")
     record_usage("move-to")
     parser = argparse.ArgumentParser(description="Move a file or folder to a cloud-synced destination")
     parser.add_argument("path", nargs="+", help="file or folder to move")

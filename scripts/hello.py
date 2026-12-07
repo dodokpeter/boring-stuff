@@ -1,9 +1,11 @@
 #! python3
 from core.configuration.user_conf import create_config_path, load_config, save_config
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
 def main():
+    ensure_allowed("hello")
     record_usage("hello")
     print("--- BoringStuff Initializer ---")
 

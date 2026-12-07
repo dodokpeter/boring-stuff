@@ -22,6 +22,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 # ffmpeg on system path - see mp4to3.py for setup notes.
@@ -95,6 +96,7 @@ JOINERS = {
 
 
 def main(argv=None):
+    ensure_allowed("joinfiles")
     record_usage("joinfiles")
     supported = ", ".join(sorted(JOINERS))
     parser = argparse.ArgumentParser(description=f"Join every file of one type ({supported}) in a folder into one")

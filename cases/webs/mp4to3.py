@@ -9,6 +9,7 @@ import argparse
 import subprocess
 from pathlib import Path
 
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 # ffmpeg on system path
@@ -22,6 +23,7 @@ def extract_audio(input_path, output_path):
 
 
 def main(argv=None):
+    ensure_allowed("mp4to3")
     record_usage("mp4to3")
     parser = argparse.ArgumentParser(description="Extract mp3 audio from an .mp4 file, or every .mp4 file in a folder")
     parser.add_argument("path", nargs="+", help="an .mp4 file, or a folder containing .mp4 files")

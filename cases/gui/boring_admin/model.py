@@ -35,6 +35,7 @@ SECTION_TITLES = {
     "batch": "Batch",
     "pinterest": "Pinterest",
     "openwebs": "Open webs",
+    "policy": "Commands",
 }
 OTHER = "Other"
 
@@ -280,6 +281,18 @@ class ConfigModel:
     def set_value(self, key, value):
         """Set a structured value (URL groups)."""
         self.values[key] = to_plain(value)
+
+    def set_command_allowed(self, command, allowed, key="policy.disabled"):
+        """Switch `command` on or off on this device (issue #103). With
+        nothing switched off the key leaves the file - everything is allowed
+        by default."""
+        disabled = [name for name in self.value(key) if name != command]
+        if not allowed:
+            disabled = sorted({*disabled, command})
+        if disabled:
+            self.values[key] = disabled
+        else:
+            self.reset(key)
 
     def reset(self, key):
         """Back to the default: the key is removed from the file."""

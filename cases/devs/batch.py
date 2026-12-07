@@ -37,6 +37,7 @@ from datetime import datetime
 
 from core.cloud import load_cloud_folder
 from core.configuration.user_conf import MissingConfigError
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 QUEUE_FILE_NAME = "toProcess.txt"
@@ -157,6 +158,7 @@ def process_queue_file(cloud_folder, dry_run=False):
 
 
 def main(argv=None):
+    ensure_allowed("batch")
     record_usage("batch")
     parser = argparse.ArgumentParser(description="Run a queued list of commands from the cloud folder")
     parser.add_argument("--dry-run", action="store_true", help="list what would run, without touching anything")

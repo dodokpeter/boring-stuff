@@ -12,10 +12,12 @@ from urllib.parse import quote_plus
 
 from googlesearch import search
 
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
 def main(argv=None):
+    ensure_allowed("lucky")
     record_usage("lucky")
     parser = argparse.ArgumentParser(description="Open the top Google results for a search")
     parser.add_argument("-n", type=int, default=4, dest="count", help="number of result pages to open (default: 4)")

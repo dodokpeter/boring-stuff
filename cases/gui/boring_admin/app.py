@@ -21,8 +21,10 @@ from cases.gui.boring_admin.model import (
     ExternalChangeError,
     InvalidValuesError,
 )
+from core import policy
 from core.configuration import settings as registry
 from core.icon import generate_icon
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 ICON_PATH = Path.home() / ".boring-stuff" / "boring.ico"
@@ -95,6 +97,9 @@ class Card(ctk.CTkFrame):
         if kind == registry.URL_GROUPS:
             self.build_url_groups()
             return
+        if kind == registry.COMMANDS:
+            self.build_commands()
+            return
         if kind == registry.CHOICE_OR_TEXT:
             self.field = ctk.CTkComboBox(self.control, values=list(self.entry.setting.choices), command=self.typed)
             self.field.set(self.value_text())
@@ -131,6 +136,29 @@ class Card(ctk.CTkFrame):
         ctk.CTkButton(self.control, text="+ Group", width=90, command=lambda: self.add_group_row("", [])).pack(
             anchor="w", pady=(6, 0)
         )
+
+    def build_commands(self):
+        """One switch per installed command - on means allowed on this
+        device (issue #103)."""
+        disabled = set(self.model.value(self.entry.key))
+        self.switches = {}
+        for name, target in policy.installed_commands().items():
+            row = ctk.CTkFrame(self.control, fg_color="transparent")
+            row.pack(fill="x", pady=1)
+            switch = ctk.CTkSwitch(row, text=name, width=170, font=ctk.CTkFont(family="Consolas", size=12),
+                                   command=lambda n=name: self.command_switched(n))  # fmt: skip
+            switch.select() if name not in disabled else switch.deselect()
+            if name in policy.ALWAYS_ALLOWED:
+                switch.configure(state="disabled")
+            switch.pack(side="left")
+            note = "always allowed - it's how commands are switched back on" if name in policy.ALWAYS_ALLOWED else ""
+            text = note or policy.command_description(target)
+            ctk.CTkLabel(row, text=text, text_color=MUTED, anchor="w").pack(side="left", fill="x", expand=True)
+            self.switches[name] = switch
+
+    def command_switched(self, name):
+        self.model.set_command_allowed(name, bool(self.switches[name].get()))
+        self.changed()
 
     def add_group_row(self, name, urls):
         row = ctk.CTkFrame(self.groups_frame, fg_color="transparent")
@@ -429,6 +457,7 @@ def main(argv=None):
     """Started by boring-admin.exe, a gui-script with no console (issue
     #99): a second start brings the open window to the front, and an error
     is shown in a message box because there is no console to print it to."""
+    ensure_allowed("boring-admin", window=True)
     record_usage("boring-admin")
     if single_instance.already_running():
         single_instance.focus_window()

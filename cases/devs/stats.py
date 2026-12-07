@@ -6,6 +6,7 @@
 # Run command:
 #   stats
 
+from core.policy import ensure_allowed
 from core.stats import group_by_week, read_usage_entries, record_usage, top_commands
 
 # Test-only commands never belong in the report. `noop` no longer records
@@ -41,6 +42,7 @@ def format_report(entries):
 
 
 def main():
+    ensure_allowed("stats")
     record_usage("stats")
     print(format_report(reportable_entries(read_usage_entries())))
 

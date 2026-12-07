@@ -9,10 +9,12 @@ from urllib.parse import quote
 
 import pyperclip
 
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
 def main(argv=None):
+    ensure_allowed("mapit")
     record_usage("mapit")
     parser = argparse.ArgumentParser(description="Open a Google Maps place page")
     parser.add_argument("address", nargs="*", help="address to look up (default: the clipboard's text)")

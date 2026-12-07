@@ -25,6 +25,7 @@ EXPECTED_KEYS = {
     "batch.scheduleTime",
     "pinterest.randomBoard",
     "openwebs",
+    "policy.disabled",
 }
 
 
@@ -46,6 +47,7 @@ def test_every_setting_is_complete_and_its_default_passes_its_check(entry):
         settings.TIME,
         settings.DATE_FORMAT,
         settings.URL_GROUPS,
+        settings.COMMANDS,
     }
     assert entry.label and entry.description and entry.commands
     assert entry.check is not None
@@ -99,6 +101,7 @@ def test_read_falls_back_when_a_section_is_not_a_mapping_or_the_value_is_empty()
         ("outlook.dropFolderName", ["emails-to-process"], ["", "a/b", "a\\b"]),
         ("pinterest.randomBoard", ["https://x.example/feed.rss", "http://a.b"], ["x.example", "ftp://a", ""]),
         ("openwebs", [{"a": ["https://a.example"]}], [{}, {"a": []}, {"a": ["nope"]}, ["https://a"]]),
+        ("policy.disabled", [[], ["yt", "summarizator"], ()], ["yt", [""], [3], ["boring-admin"]]),
     ],
 )
 def test_checks(key, good, bad):

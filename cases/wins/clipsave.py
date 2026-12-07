@@ -16,6 +16,7 @@ from pathlib import Path
 from PIL import Image, ImageGrab
 
 from core.files import unique_path
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
@@ -62,6 +63,7 @@ def save_clipboard_files(paths, downloads, timestamp):
 
 
 def main():
+    ensure_allowed("clipsave")
     record_usage("clipsave")
     downloads = Path.home() / "Downloads"
     downloads.mkdir(parents=True, exist_ok=True)

@@ -23,6 +23,7 @@ from PIL import Image, ImageColor
 
 from core.configuration.settings import check_folder_with_files, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 SPI_SETDESKWALLPAPER = 20
@@ -131,6 +132,7 @@ def set_random_picture_background(directory):
 
 
 def main(argv=None):
+    ensure_allowed("background")
     record_usage("background")
     parser = argparse.ArgumentParser(description="Set the desktop background")
     parser.add_argument(

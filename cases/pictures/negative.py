@@ -11,6 +11,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
@@ -37,6 +38,7 @@ def invert_one(path, output_dir):
 
 
 def main(argv=None):
+    ensure_allowed("negative")
     record_usage("negative")
     parser = argparse.ArgumentParser(description="Invert a picture (or every picture in a folder) to its negative")
     parser.add_argument("path", nargs="+", help="a picture file, or a folder containing pictures")
