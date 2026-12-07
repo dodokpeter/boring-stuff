@@ -53,6 +53,7 @@ splitfiles = "cases.webs.splitfiles:main"
 makezip = "cases.wins.makezip:main"
 daterename = "cases.wins.daterename:main"
 summarizator = "cases.devs.summarizator:main"
+config-backup = "cases.devs.config_backup:main"
 
 # Windowed apps: uv sync makes a .exe for each that starts without a console.
 [project.gui-scripts]

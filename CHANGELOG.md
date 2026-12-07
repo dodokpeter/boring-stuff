@@ -23,6 +23,11 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `config-backup`: backs up `BoringStuff.yml` and `usage.jsonl` to
+  `<cloud.folder>/config-backup/<computer>/` (the newest 5 timestamped
+  copies plus a latest copy), lists the backups (`--list`) and restores one
+  (`--restore [--from <computer>]`, saving the local files as `.bak` and
+  asking first). See issue #77.
 - `summarizator` summarizes e-books (`.epub`): title, author and chapters
   read with the standard library; a long book is summarized chapter by
   chapter, then combined, and the saved summary lists every chapter's

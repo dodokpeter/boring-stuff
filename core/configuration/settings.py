@@ -169,7 +169,7 @@ SETTINGS = (
         None,
         "Cloud folder root",
         "Your Google Drive / OneDrive folder (e.g. the Google Drive for Desktop mount).",
-        ("move-to", "shared-drive", "yt", "batch"),
+        ("move-to", "shared-drive", "yt", "batch", "config-backup"),
         check_existing_folder,
     ),
     Setting(
