@@ -180,6 +180,37 @@ from the task, but only *after* that run - changing `03:00:00` to
 and only starts firing at 1 AM the night after. Re-running `batch-schedule`
 directly applies a new time immediately instead of waiting for that.
 
+#### Config-backup
+Backs up the boring-stuff settings to the cloud folder and restores them,
+so a new computer doesn't have to answer every config prompt again, and
+losing `~/.boring-stuff` loses nothing.
+
+Run command:
+
+    config-backup                       copy BoringStuff.yml and usage.jsonl to
+                                        <cloud.folder>/config-backup/<computer>/
+    config-backup --list                the backups, by computer and date
+    config-backup --restore             copy this computer's newest backup back
+    config-backup --restore --from PC2  ... or another computer's
+
+Each backup is a timestamped copy (`BoringStuff_2026-11-30_03-00-00.yml`,
+`usage_2026-11-30_03-00-00.jsonl`) plus a latest copy of each file
+(`BoringStuff_latest.yml`, `usage_latest.jsonl`). The newest 5 timestamped
+copies are kept per computer, older ones are deleted. Every computer has its
+own subfolder, so two machines never overwrite each other's backups.
+
+`--restore` shows what it will restore and asks before overwriting; the
+current local files are saved as `BoringStuff.yml.bak` / `usage.jsonl.bak`
+first. A config restored from another computer may name that computer's
+folders (`cloud.folder`, the wallpaper folder) - check them in Boring admin.
+On a new computer, set `cloud.folder` first (the command asks for it), then
+run `config-backup --restore --from <old computer>`.
+
+To back up every night, add a `config-backup` line to
+`<cloud.folder>/toProcess.txt` and schedule `batch` (see above).
+
+Configuration: the same `cloud.folder` as `move-to` / `shared-drive` / `yt -c`.
+
 #### Json-pretty
 Pretty-print (or minify) the clipboard's JSON text, in place - result goes
 straight back onto the clipboard, no files.
