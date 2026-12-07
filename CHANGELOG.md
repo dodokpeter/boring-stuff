@@ -35,6 +35,9 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `boring-setup hotkeys` warns about a hotkey that Windows or another
+  program already uses (it tries to register each one with Windows first).
+  See issue #118.
 - Global hotkeys for commands, through AutoHotkey v2: set them under
   `hotkeys` in `BoringStuff.yml` (e.g. `clipsave: "^!s"`) or in Boring
   admin, then run `boring-setup hotkeys`. It writes

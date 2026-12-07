@@ -13,7 +13,11 @@
 #                                   in the Startup folder) and (re)start it now
 # boring-setup hotkeys --uninstall  stop it and remove both files
 #
-# Re-run it after changing the setting. No Python process keeps running:
+# Re-run it after changing the setting. It warns about a hotkey Windows or
+# another program has already registered (issue #118) - not about one that
+# works only inside an application, such as Ctrl+S in an editor.
+#
+# No Python process keeps running:
 # AutoHotkey listens for the keys and starts the command's .exe. A console
 # command runs hidden, with no input (a command that would ask for a
 # missing setting stops instead of waiting) - run it once from a terminal
@@ -27,7 +31,7 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
-from core.configuration.settings import describe_hotkey, read, setting
+from core.configuration.settings import describe_hotkey, parse_hotkey, read, setting
 from core.configuration.user_conf import config_directory, load_config
 from core.policy import DISTRIBUTION, is_allowed
 from core.wrappers import command_path, missing_commands
@@ -116,6 +120,49 @@ def problems(hotkeys):
     if missing:
         found.append(f"Not installed: {', '.join(missing)} - run uv sync (or reinstall Boring Stuff) first.")
     return found
+
+
+# --- hotkeys another program already uses (issue #118) ---------------------------
+
+MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
+WINDOWS_MODIFIERS = {"^": MOD_CONTROL, "!": MOD_ALT, "+": MOD_SHIFT, "#": MOD_WIN}
+VIRTUAL_KEYS = {
+    **{f"f{number}": 0x70 + number - 1 for number in range(1, 25)},
+    **{f"numpad{number}": 0x60 + number for number in range(10)},
+    "numpadmult": 0x6A, "numpadadd": 0x6B, "numpadsub": 0x6D, "numpaddot": 0x6E, "numpaddiv": 0x6F,
+    "numpadenter": 0x0D, "space": 0x20, "tab": 0x09, "enter": 0x0D, "escape": 0x1B, "backspace": 0x08,
+    "delete": 0x2E, "insert": 0x2D, "home": 0x24, "end": 0x23, "pgup": 0x21, "pgdn": 0x22,
+    "left": 0x25, "up": 0x26, "right": 0x27, "down": 0x28,
+    "printscreen": 0x2C, "pause": 0x13, "appskey": 0x5D,
+}  # fmt: skip
+ERROR_HOTKEY_ALREADY_REGISTERED = 1409
+PROBE_ID = 0xB0B0  # the id our test registration uses - released at once
+
+
+def windows_hotkey(hotkey):
+    """(modifier flags, virtual-key code) of an AutoHotkey hotkey, as
+    RegisterHotKey takes them."""
+    modifiers, key = parse_hotkey(hotkey)
+    flags = sum(WINDOWS_MODIFIERS[m] for m in modifiers)
+    return flags, VIRTUAL_KEYS.get(key, ord(key.upper()) if len(key) == 1 else None)
+
+
+def hotkey_taken(flags, virtual_key):
+    """True if Windows or another program has registered this hotkey: try
+    to register it ourselves, and release it again."""
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    if user32.RegisterHotKey(None, PROBE_ID, flags | MOD_NOREPEAT, virtual_key):
+        user32.UnregisterHotKey(None, PROBE_ID)
+        return False
+    return ctypes.get_last_error() == ERROR_HOTKEY_ALREADY_REGISTERED
+
+
+def taken_hotkeys(hotkeys):
+    """{command: hotkey} of the hotkeys someone else already uses. Run it
+    with our own script stopped, or its hotkeys count as taken."""
+    return {command: hotkey for command, hotkey in hotkeys.items() if hotkey_taken(*windows_hotkey(hotkey))}
 
 
 def autohotkey_exe():
@@ -211,9 +258,16 @@ def main(argv=None):
         print("\n".join(found))
         sys.exit(1)
 
+    stop_running_script()  # so our own hotkeys don't count as taken
+    taken = taken_hotkeys(hotkeys)
     exe = install(hotkeys)
     for command, hotkey in hotkeys.items():
         print(f"{describe_hotkey(hotkey):>16}  {command}")
+    for command, hotkey in taken.items():
+        print(
+            f"Warning: {describe_hotkey(hotkey)} ({command}) is already used by Windows or another program - "
+            "pressing it may do the other thing, or both."
+        )
     print(f"Wrote {script_path()} and a shortcut that starts it at logon.")
     if exe:
         print("The hotkeys work now.")

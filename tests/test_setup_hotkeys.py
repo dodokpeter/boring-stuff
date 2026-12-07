@@ -2,6 +2,7 @@
 # the checks before it's written, and setting it up / removing it - with the
 # Startup shortcut, AutoHotkey and the running process faked.
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -33,6 +34,7 @@ def system(monkeypatch, tmp_path):
     monkeypatch.setattr(setup_hotkeys, "autohotkey_exe", lambda: None)
     monkeypatch.setattr(setup_hotkeys.subprocess, "Popen", lambda args, cwd: calls.append(("start", *args)))
     monkeypatch.setattr(setup_hotkeys, "missing_commands", lambda names: [])
+    monkeypatch.setattr(setup_hotkeys, "taken_hotkeys", lambda hotkeys: {})
     return calls
 
 
@@ -196,3 +198,70 @@ def test_no_autohotkey(tmp_path, monkeypatch):
     monkeypatch.setitem(__import__("sys").modules, "winreg", None)
 
     assert setup_hotkeys.autohotkey_exe() is None
+
+
+# --- hotkeys another program already uses (issue #118) ---
+
+
+@pytest.mark.parametrize(
+    ("hotkey", "expected"),
+    [
+        ("^!s", (0x2 | 0x1, ord("S"))),
+        ("#+F5", (0x8 | 0x4, 0x74)),
+        ("^!0", (0x3, ord("0"))),
+        ("^Numpad1", (0x2, 0x61)),
+        ("^!Esc", (0x3, 0x1B)),
+        ("^!PgDn", (0x3, 0x22)),
+    ],
+)
+def test_a_hotkey_is_turned_into_windows_flags_and_a_key_code(hotkey, expected):
+    assert setup_hotkeys.windows_hotkey(hotkey) == expected
+
+
+def test_every_named_key_has_a_key_code():
+    from core.configuration.settings import HOTKEY_NAMED_KEYS
+
+    assert HOTKEY_NAMED_KEYS <= set(setup_hotkeys.VIRTUAL_KEYS)
+
+
+def test_only_taken_hotkeys_are_reported(monkeypatch):
+    monkeypatch.setattr(setup_hotkeys, "hotkey_taken", lambda flags, key: key == ord("D"))
+
+    assert setup_hotkeys.taken_hotkeys({"clipsave": "^!s", "b64d": "^!d"}) == {"b64d": "^!d"}
+
+
+def test_a_taken_hotkey_is_a_warning_and_the_rest_is_set_up(tmp_path, system, monkeypatch, capsys):
+    monkeypatch.setattr(setup_hotkeys, "taken_hotkeys", lambda hotkeys: {"b64d": "^!d"})
+    write_config(tmp_path, 'hotkeys:\n  clipsave: "^!s"\n  b64d: "^!d"\n')
+
+    setup_hotkeys.main([])
+
+    out = capsys.readouterr().out
+    assert "Warning: Ctrl+Alt+D (b64d) is already used by Windows or another program" in out
+    assert "Ctrl+Alt+S" not in out.split("Warning")[1]
+    script = setup_hotkeys.script_path().read_text(encoding="utf-8-sig")
+    assert "^!s::" in script and "^!d::" in script
+
+
+def test_our_own_running_script_is_stopped_before_the_check(tmp_path, system, monkeypatch):
+    monkeypatch.setattr(setup_hotkeys, "taken_hotkeys", lambda hotkeys: system.append(("check",)) or {})
+    write_config(tmp_path, 'hotkeys:\n  clipsave: "^!s"\n')
+
+    setup_hotkeys.main([])
+
+    assert system.index(("stop",)) < system.index(("check",))
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="RegisterHotKey is Windows only")
+def test_a_really_registered_hotkey_is_found():
+    import ctypes
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    flags, key = setup_hotkeys.windows_hotkey("^!+F24")  # nobody uses Ctrl+Alt+Shift+F24
+    assert not setup_hotkeys.hotkey_taken(flags, key)
+    assert user32.RegisterHotKey(None, 1, flags, key)
+    try:
+        assert setup_hotkeys.hotkey_taken(flags, key)
+    finally:
+        user32.UnregisterHotKey(None, 1)
+    assert not setup_hotkeys.hotkey_taken(flags, key)
