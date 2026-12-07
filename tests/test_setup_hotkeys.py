@@ -35,6 +35,7 @@ def system(monkeypatch, tmp_path):
     monkeypatch.setattr(setup_hotkeys.subprocess, "Popen", lambda args, cwd: calls.append(("start", *args)))
     monkeypatch.setattr(setup_hotkeys, "missing_commands", lambda names: [])
     monkeypatch.setattr(setup_hotkeys, "taken_hotkeys", lambda hotkeys: {})
+    monkeypatch.setattr(setup_hotkeys, "refresh_menus", lambda: calls.append(("refresh",)) or [])
     return calls
 
 
@@ -174,7 +175,7 @@ def test_uninstall_stops_and_removes_everything(tmp_path, system, capsys):
 
     assert not setup_hotkeys.script_path().exists()
     assert not setup_hotkeys.shortcut_path().exists()
-    assert system[-1] == ("stop",)
+    assert system[-2:] == [("stop",), ("refresh",)]
     assert "Removed the hotkeys." in capsys.readouterr().out
 
 
@@ -265,3 +266,55 @@ def test_a_really_registered_hotkey_is_found():
     finally:
         user32.UnregisterHotKey(None, 1)
     assert not setup_hotkeys.hotkey_taken(flags, key)
+
+
+# --- the hotkeys shown in the menus (issue #112) ---
+
+
+def test_setup_refreshes_the_menus_after_writing_the_script(tmp_path, system, monkeypatch, capsys):
+    monkeypatch.setattr(
+        setup_hotkeys,
+        "refresh_menus",
+        lambda: system.append(("refresh", setup_hotkeys.script_path().exists())) or ["the Explorer menu"],
+    )
+    write_config(tmp_path, 'hotkeys:\n  clipsave: "^!s"\n')
+
+    setup_hotkeys.main([])
+
+    assert ("refresh", True) in system
+    assert "Updated the hotkeys shown in the Explorer menu." in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv", [["--uninstall"], []])
+def test_removing_the_hotkeys_refreshes_the_menus_after_removing_the_script(tmp_path, system, monkeypatch, argv):
+    write_config(tmp_path, 'hotkeys:\n  clipsave: "^!s"\n')
+    setup_hotkeys.main([])
+    if not argv:
+        write_config(tmp_path, "app: boring-stuff\n")
+    monkeypatch.setattr(
+        setup_hotkeys, "refresh_menus", lambda: system.append(("refresh", setup_hotkeys.script_path().exists())) or []
+    )
+
+    setup_hotkeys.main(argv)
+
+    assert system[-1] == ("refresh", False)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the menus are Windows only")
+def test_refresh_menus_refreshes_only_what_is_set_up(monkeypatch, tmp_path):
+    from cases.devs.explorer_menu import setup_explorer_menu
+    from cases.devs.taskbar import setup_taskbar_icon
+
+    calls = []
+    monkeypatch.setattr(setup_explorer_menu, "is_registered", lambda: True)
+    monkeypatch.setattr(setup_explorer_menu, "register_all", lambda: calls.append("explorer"))
+    monkeypatch.setattr(setup_taskbar_icon, "SHORTCUT_PATH", tmp_path / "Boring.lnk")
+    monkeypatch.setattr(setup_taskbar_icon, "register_jump_list", lambda: calls.append("jump list"))
+
+    assert setup_hotkeys.refresh_menus() == ["the Explorer menu"]
+    assert calls == ["explorer"]
+
+    (tmp_path / "Boring.lnk").write_text("lnk", encoding="utf-8")
+    monkeypatch.setattr(setup_explorer_menu, "is_registered", lambda: False)
+
+    assert setup_hotkeys.refresh_menus() == ["the taskbar Jump List"]

@@ -226,3 +226,30 @@ def test_another_apps_pinned_shortcut_is_left_alone(monkeypatch):
     monkeypatch.setattr(setup_taskbar_icon, "APP_ID", "Someone.Else")
 
     assert setup_taskbar_icon.refresh_pinned_shortcut() is False
+
+
+# --- hotkeys in the titles (issue #112) ---
+
+
+def test_a_task_shows_its_commands_hotkey():
+    hotkeys = {"boring-admin": "^!b", "b64d": "^!d", "json-pretty": "^!j"}
+
+    assert setup_taskbar_icon.task_title("Boring admin", "boring-admin", hotkeys) == "Boring admin (Ctrl+Alt+B)"
+    assert setup_taskbar_icon.task_title("Decode base64 (b64d)", "b64d", hotkeys) == "Decode base64 (b64d, Ctrl+Alt+D)"
+    assert setup_taskbar_icon.task_title("Minify JSON", "json-pretty -m", hotkeys) == "Minify JSON"
+    assert setup_taskbar_icon.task_title("Set background", "background", hotkeys) == "Set background"
+
+
+def test_the_jump_list_gets_the_titles_with_hotkeys(monkeypatch, isolated_paths):
+    isolated_paths.mkdir(parents=True, exist_ok=True)
+    (isolated_paths / "BoringStuff.yml").write_text('hotkeys:\n  b64d: "^!d"\n', encoding="utf-8")
+    (isolated_paths / "boring-stuff.ahk").write_text("; script", encoding="utf-8")
+    entries = []
+    real = setup_taskbar_icon.make_task_collection
+    monkeypatch.setattr(setup_taskbar_icon, "make_task_collection", lambda given: entries.extend(given) or real(given))
+
+    setup_taskbar_icon.register_jump_list()
+
+    titles = [title for title, _target, _tip in entries]
+    assert "Decode base64 (b64d, Ctrl+Alt+D)" in titles
+    assert "Encode base64 (b64e)" in titles

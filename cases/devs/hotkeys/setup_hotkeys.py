@@ -13,7 +13,8 @@
 #                                   in the Startup folder) and (re)start it now
 # boring-setup hotkeys --uninstall  stop it and remove both files
 #
-# Re-run it after changing the setting. It warns about a hotkey Windows or
+# Re-run it after changing the setting: it also refreshes the hotkeys shown
+# in the Explorer menu and the taskbar Jump List (issue #112). It warns about a hotkey Windows or
 # another program has already registered (issue #118) - not about one that
 # works only inside an application, such as Ctrl+S in an editor.
 #
@@ -33,11 +34,11 @@ from pathlib import Path
 
 from core.configuration.settings import describe_hotkey, parse_hotkey, read, setting
 from core.configuration.user_conf import config_directory, load_config
+from core.hotkey_labels import SCRIPT_NAME
 from core.policy import DISTRIBUTION, is_allowed
 from core.wrappers import command_path, missing_commands
 
 HOTKEYS = setting("hotkeys")
-SCRIPT_NAME = "boring-stuff.ahk"
 STARTUP_DIR = (
     Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
     / "Microsoft"
@@ -237,6 +238,34 @@ def uninstall():
     script_path().unlink(missing_ok=True)
 
 
+def refresh_menus():
+    """Show the current hotkeys in the Explorer menu and the taskbar Jump
+    List, where those are set up (issue #112). Returns what was refreshed."""
+    refreshed = []
+    try:
+        from cases.devs.explorer_menu import setup_explorer_menu
+
+        if setup_explorer_menu.is_registered():
+            setup_explorer_menu.register_all()
+            refreshed.append("the Explorer menu")
+    except ImportError:  # no winreg - not Windows
+        pass
+    try:
+        from cases.devs.taskbar import setup_taskbar_icon
+
+        if setup_taskbar_icon.SHORTCUT_PATH.is_file():
+            setup_taskbar_icon.register_jump_list()
+            refreshed.append("the taskbar Jump List")
+    except ImportError:  # no pywin32 - not Windows
+        pass
+    return refreshed
+
+
+def report_refreshed(refreshed):
+    if refreshed:
+        print(f"Updated the hotkeys shown in {' and '.join(refreshed)}.")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Set up (or remove) the global hotkeys")
     parser.add_argument("--uninstall", action="store_true", help="stop and remove the hotkeys")
@@ -245,12 +274,14 @@ def main(argv=None):
     if args.uninstall:
         uninstall()
         print("Removed the hotkeys.")
+        report_refreshed(refresh_menus())
         return
 
     hotkeys = configured_hotkeys()
     if not hotkeys:
         uninstall()
         print("No hotkeys in BoringStuff.yml - add some under 'hotkeys' (e.g. clipsave: ^!s) or in boring-admin.")
+        report_refreshed(refresh_menus())
         return
 
     found = problems(hotkeys)
@@ -269,6 +300,7 @@ def main(argv=None):
             "pressing it may do the other thing, or both."
         )
     print(f"Wrote {script_path()} and a shortcut that starts it at logon.")
+    report_refreshed(refresh_menus())
     if exe:
         print("The hotkeys work now.")
     else:

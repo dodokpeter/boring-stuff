@@ -3,7 +3,8 @@
 #   - generates a B-lettered icon
 #   - creates Boring.lnk, whose default target runs clipsave
 #   - registers a Jump List (right-click menu) with Boring admin and the
-#     b64d/b64e/background/json-pretty/json-pretty -m/email-extract tasks
+#     b64d/b64e/background/json-pretty/json-pretty -m/email-extract tasks,
+#     each with its command's global hotkey if it has one (issue #112)
 #
 # The .bat launchers it starts are written to ~/.boring-stuff/wrappers/ and
 # point at the commands of the Python that runs this setup (core/wrappers.py,
@@ -29,6 +30,7 @@ import win32com.propsys.pscon as pscon
 import win32com.shell.shell as shell
 import win32com.shell.shellcon as shellcon
 
+from core.hotkey_labels import active_hotkeys, hotkey_label, in_parentheses
 from core.icon import generate_icon as _generate_icon
 from core.wrappers import Wrapper, command_path, missing_commands, remove_wrappers, wrapper_path, write_wrappers
 
@@ -139,6 +141,14 @@ def refresh_pinned_shortcut():
     return True
 
 
+def task_title(title, command, hotkeys):
+    """The task's title, with its command's hotkey if it has one (issue
+    #112) - not for a variant with an option of its own (json-pretty -m)."""
+    if " " in command:
+        return title
+    return in_parentheses(title, hotkey_label(command, hotkeys))
+
+
 def make_task_collection(entries):
     collection = pythoncom.CoCreateInstance(
         shell.CLSID_EnumerableObjectCollection, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IObjectCollection
@@ -156,7 +166,9 @@ def register_jump_list():
     )
     dest_list.SetAppID(APP_ID)
     dest_list.BeginList()
-    dest_list.AddUserTasks(make_task_collection(TASKS))
+    hotkeys = active_hotkeys()
+    entries = [(task_title(title, tip, hotkeys), target, tip) for title, target, tip in TASKS]
+    dest_list.AddUserTasks(make_task_collection(entries))
     dest_list.CommitList()
 
 

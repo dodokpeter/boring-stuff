@@ -23,6 +23,7 @@ from cases.gui.boring_admin.model import (
 )
 from core import policy
 from core.configuration import settings as registry
+from core.hotkey_labels import hotkey_label
 from core.icon import generate_icon
 from core.policy import ensure_allowed
 from core.stats import record_usage
@@ -144,7 +145,9 @@ class Card(ctk.CTkFrame):
         """One switch per installed command - on means allowed on this
         device (issue #103)."""
         disabled = set(self.model.value(self.entry.key))
+        hotkeys = self.model.value("hotkeys") or {}
         self.switches = {}
+        self.hotkey_tags = {}
         for name, target in policy.installed_commands().items():
             row = ctk.CTkFrame(self.control, fg_color="transparent")
             row.pack(fill="x", pady=1)
@@ -154,6 +157,11 @@ class Card(ctk.CTkFrame):
             if name in policy.ALWAYS_ALLOWED:
                 switch.configure(state="disabled")
             switch.pack(side="left")
+            # The command's hotkey, as set in the Hotkeys section (issue #112).
+            hotkey = hotkey_label(name, hotkeys) or ""
+            tag = ctk.CTkLabel(row, text=hotkey, width=120, anchor="w", font=ctk.CTkFont(family="Consolas", size=12))
+            tag.pack(side="left")
+            self.hotkey_tags[name] = tag
             note = "always allowed - it's how commands are switched back on" if name in policy.ALWAYS_ALLOWED else ""
             text = note or policy.command_description(target)
             ctk.CTkLabel(row, text=text, text_color=MUTED, anchor="w").pack(side="left", fill="x", expand=True)

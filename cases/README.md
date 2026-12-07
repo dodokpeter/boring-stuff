@@ -138,6 +138,14 @@ another one, or keep it if overriding is what you want. It can't see a
 shortcut that works only inside an application (Ctrl+S in an editor), so
 `^!` Ctrl+Alt or `^!+` Ctrl+Alt+Shift combinations are the safest.
 
+The hotkeys are also shown next to the command names: in the Explorer
+menu (`Make a zip version (Ctrl+Alt+Z)`), the taskbar Jump List
+(`Decode base64 (b64d, Ctrl+Alt+D)`) and Boring admin's Commands section.
+`boring-setup hotkeys` (and `--uninstall`) refreshes the Explorer menu and
+the Jump List, where they're set up. An item that runs a command with an
+option of its own (`Move to share`, `Minify JSON`) doesn't show it - the
+hotkey runs the command without options.
+
 No Python process keeps running - AutoHotkey listens for the keys. A
 console command runs hidden and gets no input: one that would ask for a
 missing setting (e.g. `background` the first time) stops instead of

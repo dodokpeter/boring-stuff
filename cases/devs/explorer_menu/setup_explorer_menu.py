@@ -34,6 +34,9 @@
 # (core/wrappers.py, issue #115) - so it works from a git clone and after
 # `uv tool install`. Re-run it after moving or reinstalling Boring Stuff.
 #
+# An item shows its command's global hotkey, if it has one (issue #112);
+# boring-setup hotkeys refreshes the labels.
+#
 # Run: boring-setup explorer-menu
 # Run with --uninstall to remove the registered menu and launchers again.
 
@@ -43,6 +46,7 @@ import sys
 import winreg
 from pathlib import Path
 
+from core.hotkey_labels import active_hotkeys, hotkey_label, in_parentheses
 from core.icon import generate_icon
 from core.wrappers import Wrapper, missing_commands, remove_wrappers, wrapper_path, write_wrappers
 
@@ -170,14 +174,28 @@ def applies_to_all_except(extensions):
     return f"NOT ({clauses})"
 
 
-def register_boring_submenu(class_key_path, items, verb_name=None, applies_to=None):
+WRAPPERS_BY_FILE = {wrapper.file_name: wrapper for wrapper in WRAPPERS}
+
+
+def item_label(label, bat_filename, hotkeys):
+    """The item's label, with its command's hotkey if it has one (issue
+    #112) - only for an item that runs the command as the hotkey does, not
+    a variant with an option of its own (move-to -s, daterename --exif)."""
+    wrapper = WRAPPERS_BY_FILE.get(bat_filename)
+    if wrapper is None or wrapper.title:
+        return label
+    return in_parentheses(label, hotkey_label(wrapper.command, hotkeys))
+
+
+def register_boring_submenu(class_key_path, items, verb_name=None, applies_to=None, hotkeys=None):
     """Create HKCU\\Software\\Classes\\<class_key_path>\\shell\\<verb_name>
     (default SUBMENU_NAME) as a cascading submenu labelled SUBMENU_LABEL,
     containing `items` - a list of (subkey_name, label, bat_filename) -
     each pointing at its .bat wrapper. MUIVerb + an empty SubCommands value
     is the standard registry mechanism for a cascading (as opposed to
     single-click) shell verb. `applies_to` sets an optional AppliesTo
-    filter on it."""
+    filter on it. `hotkeys` ({command: hotkey}) adds each command's hotkey
+    to its label."""
     submenu_key_path = f"Software\\Classes\\{class_key_path}\\shell\\{verb_name or SUBMENU_NAME}"
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, submenu_key_path) as submenu_key:
         winreg.SetValueEx(submenu_key, "MUIVerb", 0, winreg.REG_SZ, SUBMENU_LABEL)
@@ -189,7 +207,7 @@ def register_boring_submenu(class_key_path, items, verb_name=None, applies_to=No
     for subkey_name, label, bat_filename in items:
         item_key_path = f"{submenu_key_path}\\shell\\{subkey_name}"
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, item_key_path) as item_key:
-            winreg.SetValueEx(item_key, "MUIVerb", 0, winreg.REG_SZ, label)
+            winreg.SetValueEx(item_key, "MUIVerb", 0, winreg.REG_SZ, item_label(label, bat_filename, hotkeys or {}))
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, f"{item_key_path}\\command") as command_key:
             bat_path = wrapper_path(bat_filename)
             winreg.SetValueEx(command_key, None, 0, winreg.REG_SZ, f'"{bat_path}" "%1"')
@@ -234,15 +252,28 @@ def register_all():
     # per-extension "Boring" key - see typed_submenu_name()) or from
     # since-removed items don't linger after a re-run.
     remove_registrations()
-    register_boring_submenu("*", FILE_ITEMS, applies_to=applies_to_all_except(FILE_ONLY_ITEMS_BY_EXTENSION))
-    register_boring_submenu("Directory", DIRECTORY_ITEMS)
+    hotkeys = active_hotkeys()
+    register_boring_submenu(
+        "*", FILE_ITEMS, applies_to=applies_to_all_except(FILE_ONLY_ITEMS_BY_EXTENSION), hotkeys=hotkeys
+    )
+    register_boring_submenu("Directory", DIRECTORY_ITEMS, hotkeys=hotkeys)
     for extension, items in FILE_ONLY_ITEMS_BY_EXTENSION.items():
         # The "*" submenu is hidden on these extensions, so this one
         # carries the general file items too.
         register_boring_submenu(
-            system_file_association_key(extension), FILE_ITEMS + items, verb_name=typed_submenu_name()
+            system_file_association_key(extension), FILE_ITEMS + items, verb_name=typed_submenu_name(), hotkeys=hotkeys
         )
     create_sendto_shortcut()
+
+
+def is_registered():
+    """Whether the Boring menu is set up - boring-setup hotkeys refreshes it
+    only then (issue #112)."""
+    try:
+        winreg.OpenKey(winreg.HKEY_CURRENT_USER, f"Software\\Classes\\Directory\\shell\\{SUBMENU_NAME}").Close()
+        return True
+    except OSError:
+        return False
 
 
 def delete_key_tree(root, path):
