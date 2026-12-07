@@ -23,6 +23,12 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `summarizator` summarizes e-books (`.epub`): title, author and chapters
+  read with the standard library; a long book is summarized chapter by
+  chapter, then combined, and the saved summary lists every chapter's
+  summary. A book summary makes many calls (one per chapter).
+  DRM-protected books are refused. Also in the Explorer menu - re-run
+  `setup_explorer_menu.py`. See issue #82.
 - Commands can be switched off on this device (e.g. for a company policy):
   `policy.disabled` in `BoringStuff.yml`, edited with switches in **Boring
   admin -> Commands**. A switched-off command prints `<command>: not allowed

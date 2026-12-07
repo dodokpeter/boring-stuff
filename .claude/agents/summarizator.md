@@ -78,6 +78,10 @@ prose - adapt what goes into the two sections:
   anything that looks wrong, inconsistent or missing.
 - **presentation** - the deck's message and main points; go slide by slide
   only where it helps. Speaker notes are part of the content.
+- **e-book** - what the book is about and its main ideas, arguments or story
+  (the `Book:` line gives its title and author). Next actions are practical
+  takeaways - what the reader could apply, try or follow up on; for fiction,
+  write one line saying there are none instead of inventing any.
 
 ## Rules
 
@@ -102,6 +106,18 @@ in:
   the document text. Merge them into one result for the whole document in the
   same two-section format: remove duplicates, keep the most important points,
   and keep the order and the actions consistent.
+
+## E-books
+
+A long e-book is processed chapter by chapter:
+
+- **Chapter mode** ("chapter N of M"): the text is one chapter of the book
+  (or one part of a long chapter). Reply with only 3-8 short bullet points
+  on what this chapter says - no headings, no next actions, nothing else.
+- **Book mode**: you get the summaries of all chapters, in reading order,
+  instead of the book's text. Write the usual two sections for the whole
+  book (see "e-book" under "File kinds"): the book's subject and main ideas,
+  not a chapter-by-chapter retelling.
 
 ## Several files
 

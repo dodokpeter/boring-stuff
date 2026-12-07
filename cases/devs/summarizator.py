@@ -17,7 +17,8 @@
 #                       and exit with HANDED_OVER_EXIT_CODE.
 #
 # Supported types (dispatch on extension, case-insensitive - EXTRACTORS
-# below): .txt .md .pdf .docx .msg .eml .html .htm .rtf. The text is
+# below): documents, e-mails, subtitles, logs, data, tables, presentations
+# and e-books (.epub). The text is
 # extracted here in Python, then sent on stdin to the installed Claude Code
 # CLI in headless mode:
 #
@@ -36,6 +37,11 @@
 # summaries. A document that would need more than summarizator.maxParts
 # parts is refused before calling Claude at all.
 #
+# An e-book (.epub, issue #82) is summarized chapter by chapter - one call per
+# chapter, a long chapter split into parts - and then the chapter summaries
+# are combined into one result for the whole book (see summarize_book()).
+# A short book is one call, like any other document.
+#
 # The original document is never modified. An existing summary is never
 # overwritten ("(1)", "(2)", ... suffix, same as clipsave/move-to). See
 # issue #80.
@@ -51,12 +57,14 @@ import csv
 import email
 import io
 import os
+import posixpath
 import re
 import secrets
 import shutil
 import subprocess
 import sys
 import time
+import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import datetime
@@ -64,6 +72,8 @@ from email import policy
 from functools import partial
 from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import unquote
+from xml.etree import ElementTree
 
 from core.configuration.settings import read, setting
 from core.configuration.user_conf import create_config_path, load_config
@@ -407,6 +417,107 @@ def extract_pptx(path):
     return units
 
 
+# --- e-books (.epub, issue #82) ------------------------------------------------
+# An .epub is a zip of XHTML files. META-INF/container.xml names the package
+# (.opf) file, whose metadata has the title and author and whose spine lists
+# the documents in reading order - each spine item is one chapter. Standard
+# library only.
+
+CONTAINER_NS = "urn:oasis:names:tc:opendocument:xmlns:container"
+OPF_NS = "http://www.idpf.org/2007/opf"
+DC_NS = "http://purl.org/dc/elements/1.1/"
+XMLENC_NS = "http://www.w3.org/2001/04/xmlenc#"
+# Font obfuscation also uses META-INF/encryption.xml, but only hides fonts -
+# such a book is not DRM-protected.
+FONT_OBFUSCATION = {"http://www.idpf.org/2008/embedding", "http://ns.adobe.com/pdf/enc#RC"}
+HTML_TYPES = {"application/xhtml+xml", "text/html"}
+# A spine item with less text than this (a cover page, a "Part One"
+# separator, an empty page) is not a chapter.
+MIN_CHAPTER_CHARS = 200
+CHAPTER_HEADING = re.compile(r"<h([1-3])\b[^>]*>(.*?)</h\1\s*>", re.IGNORECASE | re.DOTALL)
+
+
+class Chapter(str):
+    """A chapter's text, with its title."""
+
+    def __new__(cls, text, title):
+        chapter = super().__new__(cls, text)
+        chapter.title = title
+        return chapter
+
+
+@dataclass
+class Book:
+    title: str
+    author: str
+    chapters: list
+
+
+def epub_is_protected(archive):
+    """True for a DRM-protected book: Adobe's rights.xml, or an
+    encryption.xml that encrypts anything with more than font obfuscation."""
+    names = set(archive.namelist())
+    if "META-INF/rights.xml" in names:
+        return True
+    if "META-INF/encryption.xml" not in names:
+        return False
+    try:
+        root = ElementTree.fromstring(archive.read("META-INF/encryption.xml"))
+    except ElementTree.ParseError:
+        return True
+    methods = [method.get("Algorithm") for method in root.iter(f"{{{XMLENC_NS}}}EncryptionMethod")]
+    return not methods or any(method not in FONT_OBFUSCATION for method in methods)
+
+
+def chapter_title(html, number):
+    match = CHAPTER_HEADING.search(html)
+    if match:
+        title = " ".join(html_to_text(match.group(2)).split())
+        if title:
+            return title
+    return f"Section {number}"
+
+
+def read_epub(path):
+    """The book's title, author and chapters in reading order."""
+    try:
+        archive = zipfile.ZipFile(path)
+    except zipfile.BadZipFile as error:
+        raise SummarizatorError(f"{path.name} is not a readable e-book (not a zip archive).") from error
+    with archive:
+        if epub_is_protected(archive):
+            raise SummarizatorError(
+                f"{path.name} is DRM-protected - its text can't be read. Only e-books without DRM can be summarized."
+            )
+        container = ElementTree.fromstring(archive.read("META-INF/container.xml"))
+        rootfile = container.find(f".//{{{CONTAINER_NS}}}rootfile").get("full-path")
+        package = ElementTree.fromstring(archive.read(rootfile))
+        base = posixpath.dirname(rootfile)
+
+        title = (package.findtext(f".//{{{DC_NS}}}title") or path.stem).strip()
+        author = (package.findtext(f".//{{{DC_NS}}}creator") or "").strip()
+        manifest = {
+            item.get("id"): (item.get("href"), item.get("media-type")) for item in package.iter(f"{{{OPF_NS}}}item")
+        }
+
+        chapters = []
+        for itemref in package.iter(f"{{{OPF_NS}}}itemref"):
+            href, media_type = manifest.get(itemref.get("idref"), (None, None))
+            if href is None or media_type not in HTML_TYPES:
+                continue
+            name = posixpath.normpath(posixpath.join(base, unquote(href.split("#")[0])))
+            html = decode_text(archive.read(name))
+            text = "\n\n".join(paragraphs(html_to_text(html)))
+            if len(text) < MIN_CHAPTER_CHARS:
+                continue
+            chapters.append(Chapter(text, chapter_title(html, len(chapters) + 1)))
+    return Book(title, author, chapters)
+
+
+def extract_epub(path):
+    return read_epub(path).chapters
+
+
 EXTRACTORS = {
     ".txt": extract_txt,
     ".md": extract_md,
@@ -428,6 +539,7 @@ EXTRACTORS = {
     ".xlsx": extract_xlsx,
     ".odt": extract_odt,
     ".pptx": extract_pptx,
+    ".epub": extract_epub,
 }
 
 # What kind of file the agent is reading - told to it in the prompt, since
@@ -454,6 +566,7 @@ FILE_KINDS = {
     ".yaml": "structured data (YAML)",
     ".yml": "structured data (YAML)",
     ".pptx": "presentation",
+    ".epub": "e-book",
 }
 
 
@@ -461,6 +574,7 @@ FILE_KINDS = {
 BLOCK_NAMES = {
     ".pdf": "pages",
     ".pptx": "slides",
+    ".epub": "chapters",
     ".srt": "subtitle cues",
     ".vtt": "subtitle cues",
     ".csv": "rows",
@@ -762,6 +876,7 @@ class Document:
     path: Path
     units: list
     size: str  # e.g. "247 pages, 512,345 characters" - also told to the agent
+    book: Book = None  # title and author of an .epub
 
 
 def read_document(path):
@@ -780,8 +895,13 @@ def read_document(path):
 
     start = time.monotonic()
     print(f"Reading {path.name} ...")
+    book = None
     try:
-        units = extract_units(path)
+        if path.suffix.lower() == ".epub":
+            book = read_epub(path)
+            units = book.chapters
+        else:
+            units = extract_units(path)
     except SummarizatorError as error:
         raise SkippedFile(str(error)) from error
     except Exception as error:  # a damaged file of a supported type
@@ -797,7 +917,7 @@ def read_document(path):
             "no extractable text",
             f"{path.name} has no extractable text (a scanned PDF without a text layer, or an empty file?).",
         )
-    return Document(path, units, size)
+    return Document(path, units, size, book)
 
 
 def select_documents(paths):
@@ -867,6 +987,8 @@ def summarize_document(document, start=None):
     path = document.path
     language, max_parts = load_settings()
     parts = split_into_parts(document.units, limit=PART_CHAR_LIMIT)
+    if document.book is not None and len(parts) > 1:
+        return summarize_book(document, language, max_parts, start)
     check_part_limit(len(parts), max_parts, path.name)
 
     executable = find_claude()
@@ -875,6 +997,105 @@ def summarize_document(document, start=None):
     if len(parts) > 1:
         summary += f"\n\n_Summarized in {len(parts)} parts._"
 
+    target = summary_path_for(path)
+    target.write_text(summary + "\n", encoding="utf-8")
+    print(f"Total time: {elapsed(start)}")
+    return summary, target
+
+
+# --- e-books: chapter by chapter (issue #82) -----------------------------------
+
+CHAPTERS_HEADING = {"slovak": "Kapitoly", "czech": "Kapitoly", "german": "Kapitel"}
+
+
+def book_label(book):
+    return f'"{book.title}"' + (f" by {book.author}" if book.author else "")
+
+
+def book_lines(file_name, book, language):
+    return [
+        f"Document: {file_name}",
+        f"File type: {file_kind(file_name)}",
+        f"Book: {book_label(book)}",
+        f"Output language: {language_instruction(language)}",
+    ]
+
+
+def chapter_prompt(file_name, book, language, number, total, chapter, text, part=None, parts=None):
+    where = f'chapter {number} of {total}, "{chapter.title}"'
+    if part is not None:
+        where += f" - part {part} of {parts} of this chapter"
+    lines = [
+        *book_lines(file_name, book, language),
+        f"Chapter mode: this is {where}. Summarize just this text as 3-8 short bullet points - "
+        "no headings, no next actions.",
+    ]
+    return "\n".join(lines) + f"\n\n<document>\n{text}\n</document>\n" + language_reminder(language)
+
+
+def book_prompt(file_name, book, language, chapters, chapter_summaries):
+    blocks = "\n\n".join(
+        f'<chapter number="{number}" title="{chapter.title}">\n{summary}\n</chapter>'
+        for number, (chapter, summary) in enumerate(zip(chapters, chapter_summaries, strict=True), start=1)
+    )
+    lines = [
+        *book_lines(file_name, book, language),
+        f"Book mode: the book was summarized chapter by chapter. Below are the summaries of its "
+        f"{len(chapters)} chapters in reading order. Write one Summary / Next actions result for the whole book.",
+    ]
+    return "\n".join(lines) + f"\n\n<document>\n{blocks}\n</document>\n" + language_reminder(language)
+
+
+def summarize_book(document, language, max_parts, start):
+    """A book too long for one call: every chapter is summarized on its own
+    (a chapter over the limit is split at paragraphs and its part summaries
+    joined), up to PARALLEL_PARTS at a time; then the chapter summaries are
+    combined into the book's Summary / Next actions. The saved file adds the
+    chapter summaries. The parts - chapters plus the extra parts of split
+    chapters - are checked against summarizator.maxParts before any call."""
+    path, book = document.path, document.book
+    chapter_parts = [split_into_parts([chapter], limit=PART_CHAR_LIMIT) for chapter in book.chapters]
+    part_count = sum(map(len, chapter_parts))
+    check_part_limit(part_count, max_parts, path.name)
+
+    executable = find_claude()
+    detecting = language.lower() == DEFAULT_LANGUAGE
+    calls = part_count + 1 + (1 if detecting else 0)
+    total = len(book.chapters)
+    print(f"{path.name} - {book_label(book)} - {plural(total, 'chapter')}, {plural(calls, 'call')}")
+    language = resolve_language(executable, language, chapter_parts[0][0])
+    print(f"Summarizing up to {PARALLEL_PARTS} chapters at a time ...")
+
+    tasks, owners = [], []
+    for number, (chapter, parts) in enumerate(zip(book.chapters, chapter_parts, strict=True), start=1):
+        for part, text in enumerate(parts, start=1):
+            label = f"Chapter {number}/{total}: {chapter.title}"
+            if len(parts) == 1:
+                prompt = chapter_prompt(path.name, book, language, number, total, chapter, text)
+            else:
+                label += f", part {part}/{len(parts)}"
+                prompt = chapter_prompt(path.name, book, language, number, total, chapter, text, part, len(parts))
+            tasks.append((label, partial(run_claude, executable, prompt)))
+            owners.append(number - 1)
+    per_chapter = [[] for _ in book.chapters]
+    for owner, summary in zip(owners, run_in_parallel(tasks), strict=True):
+        per_chapter[owner].append(summary)
+    chapter_summaries = ["\n".join(summaries) for summaries in per_chapter]
+
+    print("Combining ...")
+    combine_start = time.monotonic()
+    summary = run_claude(executable, book_prompt(path.name, book, language, book.chapters, chapter_summaries))
+    print(f"Combined ({elapsed(combine_start)})")
+
+    heading = CHAPTERS_HEADING.get(language.lower(), "Chapters")
+    chapters_section = "\n\n".join(
+        f"### {number}. {chapter.title}\n\n{chapter_summary}"
+        for number, (chapter, chapter_summary) in enumerate(zip(book.chapters, chapter_summaries, strict=True), 1)
+    )
+    summary += (
+        f"\n\n## {heading}\n\n{chapters_section}\n\n"
+        f"_Summarized chapter by chapter: {plural(total, 'chapter')}, {plural(calls, 'call')}._"
+    )
     target = summary_path_for(path)
     target.write_text(summary + "\n", encoding="utf-8")
     print(f"Total time: {elapsed(start)}")
