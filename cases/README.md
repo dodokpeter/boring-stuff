@@ -132,6 +132,12 @@ them now. Re-run it after changing the hotkeys. It refuses an unknown
 command, an invalid hotkey, a hotkey used twice and a command switched off
 on this device. With no hotkeys set, it removes them.
 
+It also warns about a hotkey that Windows or another program has already
+registered (e.g. `#e` Win+E, `#v` Win+V, `^+Esc` Ctrl+Shift+Esc) - pick
+another one, or keep it if overriding is what you want. It can't see a
+shortcut that works only inside an application (Ctrl+S in an editor), so
+`^!` Ctrl+Alt or `^!+` Ctrl+Alt+Shift combinations are the safest.
+
 No Python process keeps running - AutoHotkey listens for the keys. A
 console command runs hidden and gets no input: one that would ask for a
 missing setting (e.g. `background` the first time) stops instead of
