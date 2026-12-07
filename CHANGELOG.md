@@ -29,6 +29,10 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `INSTALL.md`: how to install on a new PC, put the commands on `PATH`,
+  add the optional Windows integration, move settings from another computer,
+  upgrade and uninstall. The git clone stays the one supported install -
+  `uv tool install` was evaluated and doesn't fit (issue #111).
 - `config-backup`: backs up `BoringStuff.yml` and `usage.jsonl` to
   `<cloud.folder>/config-backup/<computer>/` (the newest 5 timestamped
   copies plus a latest copy), lists the backups (`--list`) and restores one

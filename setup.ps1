@@ -8,11 +8,8 @@ $configDest = Join-Path $HOME ".boring-stuff"
 Write-Host "Installing dependencies..." -ForegroundColor Yellow
 uv sync
 
-# `uv sync` alone doesn't install this project's own console scripts
-# (hello/yt) since pyproject.toml isn't set up as a proper uv
-# package - it can even uninstall them if already present. Reinstall in
-# editable mode so those commands keep working after every setup run.
-uv pip install -e .
+# `uv sync` also installs this project's own commands into .venv\Scripts
+# ([tool.uv] package = true in pyproject.toml) - no separate install step.
 
 # 2. Initialize Config Folder (The only manual part left)
 Write-Host "Creating configuration in $configDest..." -ForegroundColor Yellow
