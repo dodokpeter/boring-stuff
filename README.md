@@ -6,64 +6,25 @@ A collection of Python utility scripts for daily productivity.
 depend on `pywin32` for Shell/registry integration and won't work on macOS or
 Linux.
 
-## ⚡ Quick Start (New PC)
+## ⚡ Install
 
-1.  **Install uv** (The modern way to manage Python):
-    ```powershell
-    powershell -c "irm https://astral.sh/uv/install.ps1 | iex"
-    ```
-2.  **Clone & Setup**:
-    ```bash
-    git clone https://github.com/dodokpeter/boring-stuff.git
-    cd boring-stuff
-    # This creates a venv and installs all dependencies in seconds
-    uv sync
-    ```
-3.  **Initialize**:
-    ```bash
-    ./setup.ps1
-    ```
-4. Run this command in PowerShell:
-   ```uv pip install -e .```
-   Result: uv will create a shim. Now, as long as your venv is active, you can just type hello.
+See **[INSTALL.md](INSTALL.md)** - installing on a new PC, putting the
+commands on `PATH`, the optional taskbar / Explorer menu / scheduled batch,
+moving settings from another computer, upgrading and uninstalling.
 
-## Upgrading
-
-```bash
-git pull
-uv sync
-```
-
-Then check [CHANGELOG.md](CHANGELOG.md) for anything under **Breaking** -
-if a command you use (or have pinned to the taskbar) was renamed or
-removed, that's where you'll find out. If a taskbar-registered command
-changed, re-run the taskbar setup to pick it up:
-
-```bash
-uv run python cases/devs/taskbar/setup_taskbar_icon.py
-```
-
-## Uninstalling
-
-```bash
-uv run python cases/devs/taskbar/setup_taskbar_icon.py --uninstall
-```
-
-removes the registered Jump List, the pinned shortcut, and the generated
-icon. Windows has no supported API to un-pin a taskbar icon
-programmatically, so if it's still pinned, right-click it and choose
-"Unpin from taskbar" to finish.
-
-This does **not** touch `~/.boring-stuff/BoringStuff.yml` - that's your
-actual config (Pinterest board, wallpaper folder, etc.), and removing it is
-a separate decision. To remove everything:
+In short:
 
 ```powershell
-Remove-Item -Recurse -Force $HOME\.boring-stuff   # or delete the folder in Explorer
+winget install Git.Git
+winget install astral-sh.uv
+git clone https://github.com/dodokpeter/boring-stuff.git C:\Projects\boring-stuff
+cd C:\Projects\boring-stuff
+uv sync
+./setup.ps1
 ```
 
-Then delete the cloned repo folder (and its `.venv`) however you'd remove
-any other folder.
+Upgrading: `git pull`, `uv sync`, then check [CHANGELOG.md](CHANGELOG.md)
+for anything under **Breaking**.
 
 ---
 
