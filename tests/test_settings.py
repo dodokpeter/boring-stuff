@@ -26,6 +26,7 @@ EXPECTED_KEYS = {
     "pinterest.randomBoard",
     "openwebs",
     "policy.disabled",
+    "hotkeys",
 }
 
 
@@ -48,6 +49,7 @@ def test_every_setting_is_complete_and_its_default_passes_its_check(entry):
         settings.DATE_FORMAT,
         settings.URL_GROUPS,
         settings.COMMANDS,
+        settings.HOTKEYS,
     }
     assert entry.label and entry.description and entry.commands
     assert entry.check is not None
@@ -135,6 +137,7 @@ CONFIG_READERS = {"load_config", "load_config_value"}
 # itself refuses unknown keys. scripts/hello.py is the one reviewed exception:
 # it writes the user's own "me" section, which Boring admin shows under Other.
 REVIEWED_LOAD_CONFIG = {
+    "cases/devs/hotkeys/setup_hotkeys.py",
     "cases/devs/summarizator.py",
     "cases/webs/openwebs.py",
     "cases/webs/splitfiles.py",
@@ -173,3 +176,51 @@ def test_no_command_reads_a_config_key_outside_the_registry():
                 keys = [a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)]
                 problems.extend(f"{relative}:{node.lineno} unknown key {k}" for k in keys if k not in EXPECTED_KEYS)
     assert problems == []
+
+
+# --- hotkeys (issue #109) ---
+
+
+@pytest.mark.parametrize(
+    ("text", "parsed", "described"),
+    [
+        ("^!s", ("^!", "s"), "Ctrl+Alt+S"),
+        ("!^S", ("^!", "s"), "Ctrl+Alt+S"),
+        ("#+F5", ("+#", "f5"), "Shift+Win+F5"),
+        ("^!Esc", ("^!", "escape"), "Ctrl+Alt+Escape"),
+        ("^Numpad1", ("^", "numpad1"), "Ctrl+Numpad1"),
+        ("^!0", ("^!", "0"), "Ctrl+Alt+0"),
+    ],
+)
+def test_a_hotkey_is_parsed_and_described(text, parsed, described):
+    assert settings.parse_hotkey(text) == parsed
+    assert settings.describe_hotkey(text) == described
+
+
+@pytest.mark.parametrize("text", ["s", "^", "^!", "Ctrl+Alt+S", "^^s", "^!Banana", "^! s", "", None, 5])
+def test_an_invalid_hotkey_is_refused(text):
+    with pytest.raises(ValueError):
+        settings.parse_hotkey(text)
+
+
+def test_hotkeys_check_accepts_installed_commands():
+    setting("hotkeys").validate({"clipsave": "^!s", "b64d": "^!d"})
+
+
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (["clipsave"], "command: hotkey"),
+        ({"no-such-command": "^!s"}, "not a Boring Stuff command"),
+        ({"clipsave": "Ctrl+S"}, "not a hotkey"),
+        ({"clipsave": "^!s", "b64d": "!^S"}, r"Ctrl\+Alt\+S is used twice: for clipsave and b64d"),
+        ({"": "^!s"}, "has no command"),
+    ],
+)
+def test_hotkeys_check_refuses(value, message):
+    with pytest.raises(ValueError, match=message):
+        setting("hotkeys").validate(value)
+
+
+def test_no_hotkeys_by_default():
+    assert read({}, "hotkeys") == {}

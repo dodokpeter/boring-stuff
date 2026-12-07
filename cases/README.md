@@ -109,6 +109,39 @@ To remove it:
 
     boring-setup explorer-menu --uninstall
 
+## Global hotkeys
+
+Start a command from anywhere with a keyboard shortcut - most useful for
+the clipboard commands (`clipsave`, `b64d` / `b64e`, `json-pretty`). The
+hotkeys go in `BoringStuff.yml` (or in Boring admin, section **Hotkeys**),
+in AutoHotkey notation - `^` Ctrl, `!` Alt, `+` Shift, `#` Win, then one
+key (a letter, a digit, `F1`-`F24`, `Space`, `Home`, ...):
+
+    hotkeys:
+      clipsave: "^!s"   # Ctrl+Alt+S
+      b64d: "^!d"
+
+Needs [AutoHotkey v2](https://www.autohotkey.com) (`winget install
+AutoHotkey.AutoHotkey`), which Boring Stuff doesn't install. Then:
+
+    boring-setup hotkeys
+
+It writes `%USERPROFILE%\.boring-stuff\boring-stuff.ahk`, adds a shortcut
+to the Startup folder so the hotkeys work after every logon, and starts
+them now. Re-run it after changing the hotkeys. It refuses an unknown
+command, an invalid hotkey, a hotkey used twice and a command switched off
+on this device. With no hotkeys set, it removes them.
+
+No Python process keeps running - AutoHotkey listens for the keys. A
+console command runs hidden and gets no input: one that would ask for a
+missing setting (e.g. `background` the first time) stops instead of
+waiting, so run it once from a terminal first. A command with a window of
+its own (`boring-admin`) opens as usual.
+
+To remove them:
+
+    boring-setup hotkeys --uninstall
+
 ## Available scripts
 
 ### cases/devs
@@ -206,14 +239,15 @@ directly applies a new time immediately instead of waiting for that.
 
 #### Boring-setup
 Set up (or remove) the Windows integration: the taskbar icon with its Jump
-List, and the Boring submenu in the Explorer right-click menu. Works the
-same from a git clone and after `uv tool install` - see the two setup
-sections above.
+List, the Boring submenu in the Explorer right-click menu, and the global
+hotkeys. Works the same from a git clone and after `uv tool install` - see
+the setup sections above.
 
 Run command:
 
     boring-setup taskbar [--uninstall]
     boring-setup explorer-menu [--uninstall]
+    boring-setup hotkeys [--uninstall]
 
 #### Config-backup
 Backs up the boring-stuff settings to the cloud folder and restores them,

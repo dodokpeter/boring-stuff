@@ -35,6 +35,11 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- Global hotkeys for commands, through AutoHotkey v2: set them under
+  `hotkeys` in `BoringStuff.yml` (e.g. `clipsave: "^!s"`) or in Boring
+  admin, then run `boring-setup hotkeys`. It writes
+  `~\.boring-stuff\boring-stuff.ahk` and starts it at logon;
+  `--uninstall` removes it. See issue #109.
 - `uv tool install git+https://github.com/dodokpeter/boring-stuff` is now
   a supported install, next to the git clone (which stays the way to
   develop). New `boring-setup taskbar|explorer-menu [--uninstall]` sets up

@@ -68,3 +68,23 @@ def test_a_command_is_switched_off_with_its_switch(app):
     card.switches["yt"].toggle()
 
     assert app.model.value("policy.disabled") == ["yt"]
+
+
+def test_hotkeys_are_edited_in_rows(app):
+    app.select("Hotkeys")
+    card = next(c for c in cards(app) if c.entry.key == "hotkeys")
+
+    card.add_hotkey_row("clipsave", "^!s")
+    card.hotkeys_changed()
+
+    assert app.model.value("hotkeys") == {"clipsave": "^!s"}
+    assert card.hotkey_rows[0][3].cget("text") == "Ctrl+Alt+S"
+    assert app.model.error("hotkeys") is None
+
+    card.add_hotkey_row("b64d", "!^S")
+    card.hotkeys_changed()
+    assert "used twice" in app.model.error("hotkeys")
+
+    for record in list(card.hotkey_rows):
+        card.remove_hotkey_row(record)
+    assert not app.model.is_set("hotkeys")
