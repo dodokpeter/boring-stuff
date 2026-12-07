@@ -26,6 +26,7 @@ import pyperclip
 from cases.devs.json_repair import repair
 from core.policy import ensure_allowed
 from core.stats import record_usage
+from core.text_actions import TextActionError
 
 # Characters of the offending line shown on each side of the error position.
 CONTEXT_CHARS = 40
@@ -105,6 +106,25 @@ def explain(text, error):
     return "\n".join(lines)
 
 
+def format_json(text, minify=False, strict=False):
+    """(formatted JSON, repair notes) for `text`: pretty-printed with a
+    2-space indent, or minified. Well-known mistakes are repaired first
+    unless `strict` - the notes list them. Raises TextActionError with the
+    explain() message if the text isn't (repairable) JSON."""
+    notes = ()
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as e:
+        repaired = None if strict else repair(text)
+        if repaired is None:
+            raise TextActionError(explain(text, e)) from e
+        data = json.loads(repaired.text)
+        notes = tuple(repaired.notes)
+    if minify:
+        return json.dumps(data, separators=(",", ":")), notes
+    return json.dumps(data, indent=2), notes
+
+
 def main(argv=None):
     ensure_allowed("json-pretty")
     record_usage("json-pretty")
@@ -121,22 +141,15 @@ def main(argv=None):
         sys.exit(1)
 
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError as e:
-        repaired = None if args.strict else repair(text)
-        if repaired is None:
-            print(explain(text, e))
-            sys.exit(1)
-        data = json.loads(repaired.text)
+        formatted, notes = format_json(text, minify=args.minify, strict=args.strict)
+    except TextActionError as e:
+        print(e)
+        sys.exit(1)
+    if notes:
         print("REPAIRED: the clipboard was not valid JSON - fixed before formatting:")
-        for note in repaired.notes:
+        for note in notes:
             print(f"  - {note}")
         print()
-
-    if args.minify:
-        formatted = json.dumps(data, separators=(",", ":"))
-    else:
-        formatted = json.dumps(data, indent=2)
 
     pyperclip.copy(formatted)
     action = "Minified" if args.minify else "Pretty-printed"

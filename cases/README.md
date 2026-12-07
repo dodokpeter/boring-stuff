@@ -112,7 +112,8 @@ To remove it:
 ## Global hotkeys
 
 Start a command from anywhere with a keyboard shortcut - most useful for
-the clipboard commands (`clipsave`, `b64d` / `b64e`, `json-pretty`). The
+the clipboard commands (`clipsave`, `b64d` / `b64e`, `json-pretty`,
+`text-actions`). The
 hotkeys go in `BoringStuff.yml` (or in Boring admin, section **Hotkeys**),
 in AutoHotkey notation - `^` Ctrl, `!` Alt, `+` Shift, `#` Win, then one
 key (a letter, a digit, `F1`-`F24`, `Space`, `Home`, ...):
@@ -534,6 +535,39 @@ open window to the front. An error that stops it is shown in a message box.
   commands off on this device" above.
 
 See issue #98.
+
+#### Text-actions
+A small window that runs a text command on the clipboard's text, with a
+preview of the result before anything is written - decode or encode
+base64, pretty-print or minify JSON. See issue #121.
+
+Run command (best from a global hotkey - see "Global hotkeys" above):
+
+    text-actions
+
+    hotkeys:
+      text-actions: "^!t"   # Ctrl+Alt+T
+
+- Type to filter the actions, Up/Down to pick one - the preview shows its
+  result (and what a JSON repair changed).
+- **Enter** puts the result in the clipboard and closes; **Esc** closes and
+  changes nothing.
+- An action that can't be used on the text (invalid base64, invalid JSON)
+  shows why in the preview and copies nothing.
+- With no text in the clipboard (an image, files) there are no actions.
+- Coming back to the window - or starting it again, which brings the open
+  window to the front - picks up a clipboard that changed meanwhile.
+- Actions of a command switched off on this device are not listed. Using
+  an action counts as a use of its command in `stats` (Minify JSON counts
+  as `json-pretty`).
+
+It works on the current clipboard only, with no history of its own: to run
+an action on something older, pick it in your clipboard manager first
+(ArsClip, Win+V), then open Text actions.
+
+The actions are registered in `core/text_actions.py`; a command that takes
+text and gives text back gets an entry there, and its own command keeps
+working on the clipboard as before.
 
 ### cases/maps
 

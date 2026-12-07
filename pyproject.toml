@@ -59,6 +59,7 @@ boring-setup = "cases.devs.boring_setup:main"
 # Windowed apps: uv sync makes a .exe for each that starts without a console.
 [project.gui-scripts]
 boring-admin = "cases.gui.boring_admin.app:main"
+text-actions = "cases.gui.text_actions.app:main"
 
 [tool.setuptools.packages.find]
 include = ["cases*", "core*", "scripts*"]

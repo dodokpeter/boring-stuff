@@ -35,6 +35,10 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `text-actions` - a window that runs a text command (decode/encode
+  base64, pretty-print/minify JSON) on the clipboard's text, with a
+  preview; best started from a global hotkey. The text commands are
+  registered in `core/text_actions.py`. See issue #121.
 - A command's hotkey is shown next to its name in the Explorer menu, the
   taskbar Jump List and Boring admin's Commands section;
   `boring-setup hotkeys` refreshes the menu and the Jump List. See issue
