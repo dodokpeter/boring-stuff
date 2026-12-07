@@ -269,6 +269,7 @@ Supported types:
 | Logs, data | `.log`, `.json`, `.xml`, `.yaml`, `.yml` | line by line |
 | Tables | `.csv`, `.xlsx` | every row (every sheet), cells separated by ` | ` |
 | Presentations | `.pptx` | every slide's text in order, plus speaker notes |
+| E-books | `.epub` | title, author and the chapters in reading order (see below) |
 
 The agent is told what kind of file it reads (a log is summarized as what
 happened and what to fix, a table as what the data shows, ...) and how big
@@ -298,6 +299,30 @@ With the default language setting, a short first call detects the
 document's language (printed as `Language: ...`), and that language is then
 requested explicitly - asking for "the document's own language" alone was
 not reliable on long documents.
+
+**E-books** (`.epub`, issue #82) are read with the standard library: the
+title and author from the book's metadata, and the chapters in reading
+order (pages with almost no text - a cover, a "Part One" separator - are
+skipped). A short book is one call, like any other document. A longer book
+is summarized **chapter by chapter** - one call per chapter (a chapter
+that's too long is split at paragraphs), up to 4 at a time - and then one
+more call combines the chapter summaries into the book's summary. For a
+book, next actions are practical takeaways (or none, for fiction). The
+saved summary has the book's summary followed by a `Chapters` section with
+every chapter's summary. Before starting, the console shows the title,
+author, number of chapters and number of calls:
+
+    The Book.epub - "The Book" by Some Author - 23 chapters, 25 calls
+
+**A book summary makes many calls** - one per chapter, plus the combining
+call and the language detection - so it takes a while and uses a fair share
+of your Claude usage. No question is asked, so it also runs from a `batch`
+queue. `summarizator.maxParts` (default 50) counts the chapters plus the
+extra parts of split chapters; a longer book is refused before anything is
+sent, with a note to raise the limit. DRM-protected books can't be read and
+are refused with a message. Other e-book formats (`.mobi`, `.azw3`, ...) can
+be converted to `.epub` with calibre first. With several files, an `.epub`
+is summarized like any other document (by size, not by chapter).
 
 **Several files into one summary** (issue #85) - e.g. a contract, its annex
 and the e-mail about them:

@@ -55,6 +55,8 @@ SUMMARIZE_EXTENSIONS = [
     ".txt", ".md", ".pdf", ".docx", ".msg", ".eml", ".html", ".htm", ".rtf",
     # issue #81
     ".srt", ".vtt", ".log", ".csv", ".json", ".xml", ".yaml", ".yml", ".xlsx", ".odt", ".pptx",
+    # issue #82
+    ".epub",
 ]  # fmt: skip
 
 # Extensions "negative" shows up on - a reasonable common set, not
