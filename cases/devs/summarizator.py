@@ -68,6 +68,7 @@ from pathlib import Path
 from core.configuration.settings import read, setting
 from core.configuration.user_conf import create_config_path, load_config
 from core.files import unique_path
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
@@ -1223,6 +1224,7 @@ def main(argv=None):
     else:
         paths = parse_paths(args.path)
 
+    ensure_allowed("summarizator")
     record_usage("summarizator")
     try:
         summary, saved = summarize_paths(paths)

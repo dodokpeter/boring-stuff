@@ -11,10 +11,12 @@ import xmltodict
 
 from core.configuration.settings import setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
 def main():
+    ensure_allowed("pinterest")
     record_usage("pinterest")
     try:
         board = setting("pinterest.randomBoard")

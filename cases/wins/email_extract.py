@@ -38,6 +38,7 @@ from PIL import Image
 from core.configuration.settings import check_folder_name, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
 from core.files import unique_path
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 DROP_FOLDER = setting("outlook.dropFolderName")
@@ -223,6 +224,7 @@ def process_message_file(msg_path, output_dir):
 
 
 def main(argv=None):
+    ensure_allowed("email-extract")
     record_usage("email-extract")
     parser = argparse.ArgumentParser(description="Process .msg email files from the configured drop folder")
     parser.add_argument(

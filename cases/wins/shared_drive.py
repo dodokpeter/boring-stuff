@@ -14,6 +14,7 @@ import sys
 
 from core.cloud import DEFAULT_SHARE_SUBFOLDER_NAME, load_cloud_folder, load_cloud_subfolder_name
 from core.configuration.user_conf import MissingConfigError
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
@@ -28,6 +29,7 @@ def ensure_share_folder(cloud_folder, share_subfolder_name):
 
 
 def main():
+    ensure_allowed("shared-drive")
     record_usage("shared-drive")
     try:
         cloud_folder = load_cloud_folder()

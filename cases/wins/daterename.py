@@ -29,6 +29,7 @@ from pathlib import Path
 from core.configuration.settings import read, setting
 from core.configuration.user_conf import load_config
 from core.files import unique_path
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 DEFAULT_FORMAT = setting("daterename.format").default
@@ -149,6 +150,7 @@ def format_summary(summary, dry_run=False):
 
 
 def main(argv=None):
+    ensure_allowed("daterename")
     record_usage("daterename")
     parser = argparse.ArgumentParser(description="Prefix files with their date, keeping the original name")
     source_group = parser.add_mutually_exclusive_group()

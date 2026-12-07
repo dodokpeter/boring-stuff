@@ -17,12 +17,14 @@ import webbrowser
 
 from core.configuration.settings import read, setting
 from core.configuration.user_conf import load_config
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 DEFAULT_GROUPS = setting("openwebs").default
 
 
 def main(argv=None):
+    ensure_allowed("openwebs")
     record_usage("openwebs")
     parser = argparse.ArgumentParser(description="Open a batch of your usual sites in the browser")
     parser.add_argument("tags", nargs="*", help="only open these groups (default: every group)")

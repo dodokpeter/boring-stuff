@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from core.files import unique_path
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 TIMESTAMP_FORMAT = "%Y_%m_%d___%H_%M_%S"
@@ -46,6 +47,7 @@ def make_zip(folder, now=None):
 
 
 def main(argv=None):
+    ensure_allowed("makezip")
     record_usage("makezip")
     parser = argparse.ArgumentParser(description="Zip a folder into a timestamped archive beside it")
     parser.add_argument("path", nargs="*", help="the folder to zip (default: the current directory)")

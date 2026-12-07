@@ -38,6 +38,7 @@ from pathlib import Path
 
 from core.configuration.settings import read, setting
 from core.configuration.user_conf import load_config
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 DEFAULT_MINUTES = setting("splitfiles.minutes").default
@@ -270,6 +271,7 @@ SPLITTERS = {
 
 
 def main(argv=None):
+    ensure_allowed("splitfiles")
     record_usage("splitfiles")
     parser = argparse.ArgumentParser(description="Split a large file into shorter parts, dispatching on file type")
     parser.add_argument("path", nargs="+", help="the file to split")

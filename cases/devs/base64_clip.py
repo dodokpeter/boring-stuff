@@ -11,10 +11,12 @@ import sys
 
 import pyperclip
 
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
 def main_decode():
+    ensure_allowed("b64d")
     record_usage("b64d")
     text = pyperclip.paste()
     if not text:
@@ -40,6 +42,7 @@ def main_decode():
 
 
 def main_encode():
+    ensure_allowed("b64e")
     record_usage("b64e")
     text = pyperclip.paste()
     if not text:

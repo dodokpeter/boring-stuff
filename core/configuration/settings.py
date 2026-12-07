@@ -20,6 +20,7 @@ URL = "url"
 TIME = "time"
 DATE_FORMAT = "date_format"
 URL_GROUPS = "url_groups"
+COMMANDS = "commands"
 
 
 # --- checks: each raises ValueError with a message for the user ----------------
@@ -97,6 +98,19 @@ def check_url_groups(value):
             raise ValueError(f"Group '{group}' has no URLs.")
         for url in urls:
             check_url(url)
+
+
+ALWAYS_ALLOWED_COMMAND = "boring-admin"  # the way back - see core/policy.py
+
+
+def check_command_list(value):
+    if not isinstance(value, (list, tuple)):
+        raise ValueError("Expected a list of command names.")
+    for name in value:
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"'{name}' is not a command name.")
+    if ALWAYS_ALLOWED_COMMAND in value:
+        raise ValueError(f"{ALWAYS_ALLOWED_COMMAND} can't be switched off - it's how commands are switched back on.")
 
 
 # --- the registry --------------------------------------------------------------
@@ -269,6 +283,16 @@ SETTINGS = (
         "openwebs <group> opens the group's sites; without a group, all of them.",
         ("openwebs",),
         check_url_groups,
+    ),
+    Setting(
+        "policy.disabled",
+        COMMANDS,
+        (),
+        "Switched-off commands",
+        "Commands not allowed to run on this device (e.g. because of a company policy). "
+        "All commands are allowed by default.",
+        ("every command",),
+        check_command_list,
     ),
 )
 

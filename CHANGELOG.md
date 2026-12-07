@@ -23,6 +23,11 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- Commands can be switched off on this device (e.g. for a company policy):
+  `policy.disabled` in `BoringStuff.yml`, edited with switches in **Boring
+  admin -> Commands**. A switched-off command prints `<command>: not allowed
+  to run on this device` and exits 1. Everything stays allowed by default.
+  See issue #103.
 - **Boring admin** in the taskbar Jump List (first item); `boring-admin` is
   now a windowed app (`[project.gui-scripts]`) that starts with no console,
   and a second start brings the open window to the front. Run `uv sync`,

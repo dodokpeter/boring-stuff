@@ -48,6 +48,7 @@ import yt_dlp
 
 from core.cloud import DEFAULT_OUTPUT_SUBFOLDER_NAME, load_cloud_folder, load_cloud_subfolder_name
 from core.configuration.user_conf import MissingConfigError
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 OUTPUT_FOLDER_NAME = "output"
@@ -143,6 +144,7 @@ def move_to_cloud(content_folder, cloud_root, output_subfolder_name):
 
 
 def main(argv=None):
+    ensure_allowed("yt")
     record_usage("yt")
     parser = argparse.ArgumentParser(description="YouTube Downloader")
     parser.add_argument("urls", nargs="+", help="YouTube URLs")

@@ -251,3 +251,34 @@ def test_a_hash_inside_quotes_is_not_a_note():
 
     assert notes[("a",)].text == ""
     assert notes[("b",)].text == "real"
+
+
+# --- commands switched off (issue #103) ----------------------------------------------
+
+
+def test_every_command_is_allowed_by_default(model):
+    assert model.value("policy.disabled") == ()
+    assert not model.is_set("policy.disabled")
+    assert model.entry("policy.disabled").section == "Commands"
+
+
+def test_switching_commands_off_and_on(model):
+    model.set_command_allowed("yt", False)
+    model.set_command_allowed("summarizator", False)
+
+    text = saved(model)
+    assert "policy:\n  disabled:\n  - summarizator\n  - yt\n" in text
+
+    model.set_command_allowed("yt", True)
+    assert "  - yt" not in saved(model)
+
+    model.set_command_allowed("summarizator", True)
+    assert "policy" not in saved(model)  # nothing switched off - the key leaves the file
+
+
+def test_boring_admin_can_not_be_switched_off(model):
+    model.set_command_allowed("boring-admin", False)
+
+    assert "can't be switched off" in model.error("policy.disabled")
+    with pytest.raises(InvalidValuesError):
+        model.save()

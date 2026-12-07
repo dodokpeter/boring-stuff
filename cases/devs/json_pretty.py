@@ -24,6 +24,7 @@ import sys
 import pyperclip
 
 from cases.devs.json_repair import repair
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 # Characters of the offending line shown on each side of the error position.
@@ -105,6 +106,7 @@ def explain(text, error):
 
 
 def main(argv=None):
+    ensure_allowed("json-pretty")
     record_usage("json-pretty")
     parser = argparse.ArgumentParser(description="Pretty-print or minify the clipboard's JSON text")
     parser.add_argument("-m", "--minify", action="store_true", help="minify instead of pretty-printing")

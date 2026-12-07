@@ -11,6 +11,7 @@ import argparse
 import subprocess
 import sys
 
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 
@@ -91,6 +92,7 @@ def prune_remote(remote_ref, default_branch, do_delete):
 
 
 def main(argv=None):
+    ensure_allowed("prune-branches")
     record_usage("prune-branches")
     parser = argparse.ArgumentParser(description="Delete branches already merged into origin's default branch")
     parser.add_argument("--yes", "-y", action="store_true", help="actually delete (default is a dry run)")

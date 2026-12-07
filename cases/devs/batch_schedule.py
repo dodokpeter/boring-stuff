@@ -48,6 +48,7 @@ from cases.devs.batch import process_queue_file
 from core.cloud import load_cloud_folder
 from core.configuration.settings import check_schedule_time, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
+from core.policy import ensure_allowed, is_allowed
 
 TASK_NAME = "BoringStuffBatch"
 SCHEDULE_TIME = setting("batch.scheduleTime")
@@ -192,6 +193,8 @@ def run_scheduled():
     queue in-process. No terminal is attached here, so any config prompt
     would just fail via MissingConfigError - caught below rather than
     propagating."""
+    if not is_allowed("batch"):  # switched off on this device (core/policy.py)
+        return 1
     try:
         schedule_time = load_schedule_time()
     except MissingConfigError:
@@ -213,6 +216,7 @@ def run_scheduled():
 
 
 def main(argv=None):
+    ensure_allowed("batch-schedule")
     parser = argparse.ArgumentParser(description="Opt-in daily scheduler for the batch command")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--status", action="store_true", help="show whether the task exists and when it next runs")
