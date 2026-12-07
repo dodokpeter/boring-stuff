@@ -35,6 +35,10 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- A command's hotkey is shown next to its name in the Explorer menu, the
+  taskbar Jump List and Boring admin's Commands section;
+  `boring-setup hotkeys` refreshes the menu and the Jump List. See issue
+  #112.
 - `boring-setup hotkeys` warns about a hotkey that Windows or another
   program already uses (it tries to register each one with Windows first).
   See issue #118.

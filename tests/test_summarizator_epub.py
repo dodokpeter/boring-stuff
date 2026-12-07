@@ -193,7 +193,8 @@ def test_a_long_chapter_is_split_at_paragraphs(tmp_path, claude, small_limit):
 
     long_parts = [p for p in claude.prompts if '"Long" - part' in p]
     assert len(long_parts) > 1
-    assert f"part 1 of {len(long_parts)} of this chapter" in long_parts[0]
+    # The parts run in parallel, so the prompts arrive in any order.
+    assert any(f"part 1 of {len(long_parts)} of this chapter" in p for p in long_parts)
     assert "### 2. Long\n\n" + "\n".join(["- a point"] * len(long_parts)) in summary
 
 

@@ -434,3 +434,45 @@ def test_menu_bat_collects_and_closes_at_once_when_handed_over():
 
     assert '--collect "%~1"' in text
     assert f"if %errorlevel%=={summarizator.HANDED_OVER_EXIT_CODE} exit /b 0" in text
+
+
+# --- hotkeys in the labels (issue #112) ---
+
+
+def test_an_item_shows_its_commands_hotkey():
+    hotkeys = {"makezip": "^!z", "move-to": "^!m", "daterename": "^!r"}
+
+    assert setup_explorer_menu.item_label("Make a zip version", "run_makezip.bat", hotkeys) == (
+        "Make a zip version (Ctrl+Alt+Z)"
+    )
+    assert setup_explorer_menu.item_label("Rename with date", "run_daterename.bat", hotkeys) == (
+        "Rename with date (Ctrl+Alt+R)"
+    )
+    # A variant with an option of its own doesn't run what the hotkey runs.
+    assert setup_explorer_menu.item_label("Move to share", "run_move_to_share.bat", hotkeys) == "Move to share"
+    assert setup_explorer_menu.item_label("Rename with photo date (EXIF)", "run_daterename_exif.bat", hotkeys) == (
+        "Rename with photo date (EXIF)"
+    )
+    assert setup_explorer_menu.item_label("Summarize (summarizator)", "run_summarizator.bat", {}) == (
+        "Summarize (summarizator)"
+    )
+
+
+def test_register_all_writes_the_hotkeys_once_they_are_set_up(tmp_path):
+    folder = tmp_path / ".boring-stuff"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "BoringStuff.yml").write_text('hotkeys:\n  makezip: "^!z"\n', encoding="utf-8")
+    (folder / "boring-stuff.ahk").write_text("; script", encoding="utf-8")
+
+    setup_explorer_menu.register_all()
+
+    item = "Software\\Classes\\Directory\\shell\\BoringTest\\shell\\MakeZip"
+    assert read_named_value(item, "MUIVerb") == "Make a zip version (Ctrl+Alt+Z)"
+
+
+def test_is_registered():
+    assert not setup_explorer_menu.is_registered()
+
+    setup_explorer_menu.register_all()
+
+    assert setup_explorer_menu.is_registered()

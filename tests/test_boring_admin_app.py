@@ -88,3 +88,12 @@ def test_hotkeys_are_edited_in_rows(app):
     for record in list(card.hotkey_rows):
         card.remove_hotkey_row(record)
     assert not app.model.is_set("hotkeys")
+
+
+def test_the_commands_section_shows_each_commands_hotkey(app):
+    app.model.set_value("hotkeys", {"clipsave": "^!s"})
+    app.select("Commands")
+    card = next(c for c in cards(app) if c.entry.key == "policy.disabled")
+
+    assert card.hotkey_tags["clipsave"].cget("text") == "Ctrl+Alt+S"
+    assert card.hotkey_tags["yt"].cget("text") == ""
