@@ -22,6 +22,7 @@ from tkinter import messagebox
 
 import customtkinter as ctk
 
+from cases.gui.boring_admin import single_instance
 from cases.vocab import selection, translator
 from cases.vocab.vocabulary import LANGUAGES, add_pick
 from core.icon import generate_icon
@@ -30,6 +31,7 @@ from core.stats import record_usage
 
 TITLE = "Translate"
 ICON_PATH = Path.home() / ".boring-stuff" / "boring.ico"
+APP_ID = "BoringStuff.Launcher"  # the pinned Boring icon's id - see setup_taskbar_icon.py
 WIDTH = 460
 WRAP_START = 300  # until the window knows its width - narrow enough never to widen it
 TEXT_MARGIN = 12  # room the wrapped text keeps from the edge
@@ -303,6 +305,7 @@ def main(argv=None):
     ensure_allowed("translate", window=True)
     record_usage("translate")
     text, _copied = selection.highlighted_text()  # before a window takes the focus away
+    single_instance.set_app_id(APP_ID)  # the taskbar shows the B icon, not Python's
     try:
         ctk.set_appearance_mode("system")
         app = TranslateApp(text, position=mouse_position())
