@@ -31,6 +31,8 @@ from core.stats import record_usage
 TITLE = "Translate"
 ICON_PATH = Path.home() / ".boring-stuff" / "boring.ico"
 WIDTH = 460
+WRAP_START = 300  # until the window knows its width - narrow enough never to widen it
+TEXT_MARGIN = 12  # room the wrapped text keeps from the edge
 ERROR = ("#c42b1c", "#ff6b6b")
 MUTED = ("gray40", "gray65")
 OK = ("#3d6b1f", "#9cc26b")
@@ -72,6 +74,7 @@ class TranslateApp(ctk.CTk):
         self.error = None
         self.words = []
         self.cards = []
+        self.card_texts = []  # the wrapped labels of the cards
         self.current = 0
         self.added = set()
         self.closing = []
@@ -84,18 +87,22 @@ class TranslateApp(ctk.CTk):
         except Exception:  # noqa: BLE001 - an icon is not worth failing over
             pass
         self.grid_columnconfigure(0, weight=1)
+        # A fixed width: the text is wrapped to what the window really has
+        # (see fit_text), which differs between monitors' scaling.
+        ctk.CTkFrame(self, width=WIDTH, height=1, fg_color="transparent").grid(row=4, column=0)
+        self.bind("<Configure>", self.fit_text)
 
         shown = self.source if len(self.source) <= SHOWN_SOURCE else self.source[:SHOWN_SOURCE] + " ..."
         self.source_label = ctk.CTkLabel(
             self,
             text=shown or "(nothing highlighted)",
-            wraplength=WIDTH - 32,
+            wraplength=WRAP_START,
             justify="left",
             anchor="w",
             font=ctk.CTkFont(size=14, weight="bold"),
         )
         self.source_label.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 4))
-        self.translation = ctk.CTkLabel(self, text="Translating ...", wraplength=WIDTH - 32, justify="left", anchor="w")
+        self.translation = ctk.CTkLabel(self, text="Translating ...", wraplength=WRAP_START, justify="left", anchor="w")
         self.translation.grid(row=1, column=0, sticky="ew", padx=16)
         self.word_area = ctk.CTkFrame(self, fg_color="transparent")
         self.word_area.grid(row=2, column=0, sticky="ew", padx=10, pady=(6, 0))
@@ -104,7 +111,7 @@ class TranslateApp(ctk.CTk):
         bottom = ctk.CTkFrame(self, fg_color="transparent")
         bottom.grid(row=3, column=0, sticky="ew", padx=16, pady=12)
         bottom.grid_columnconfigure(0, weight=1)
-        self.status = ctk.CTkLabel(bottom, text="", anchor="w", justify="left", wraplength=WIDTH - 32)
+        self.status = ctk.CTkLabel(bottom, text="", anchor="w", justify="left", wraplength=WRAP_START)
         self.status.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 6))
         self.add_button = ctk.CTkButton(
             bottom, text="Add (Enter)", width=110, command=self.add_current, state="disabled"
@@ -155,6 +162,21 @@ class TranslateApp(ctk.CTk):
                 pass
         self.pending = []
         super().destroy()
+
+    def fit_text(self, event=None):
+        """Wrap every text to the width the window really has: CTk scales a
+        wraplength, but not always the way the window's width is scaled
+        (a monitor with other scaling), and the text was cut off."""
+        if event is not None and event.widget is not self:
+            return
+        width = self.winfo_width()
+        if width <= 1:
+            return
+        scale = ctk.ScalingTracker.get_widget_scaling(self)
+        wraps = [(self.source_label, 32), (self.translation, 32), (self.status, 32)]
+        wraps += [(label, 20 + 20) for label in self.card_texts]  # word area + card padding
+        for label, padding in wraps:
+            label.configure(wraplength=max(100, int(width / scale - padding - TEXT_MARGIN)))
 
     def place_near(self, position):
         """Just below the mouse pointer, kept on the screen."""
@@ -212,13 +234,15 @@ class TranslateApp(ctk.CTk):
             heading = headword(word) + (f"   {word_details(word)}" if word_details(word) else "")
             labels = [
                 ctk.CTkLabel(card, text=heading, anchor="w", font=ctk.CTkFont(weight="bold")),
-                ctk.CTkLabel(card, text=word_text(word), justify="left", anchor="w", wraplength=WIDTH - 56),
+                ctk.CTkLabel(card, text=word_text(word), justify="left", anchor="w", wraplength=WRAP_START),
             ]
             for row, label in enumerate(labels):
                 label.grid(row=row, column=0, sticky="ew", padx=10, pady=(6 if row == 0 else 0, 6 if row else 0))
+            self.card_texts.append(labels[1])
             for widget in (card, *labels):
                 widget.bind("<Button-1>", lambda _event, i=index: self.select(i))
             self.cards.append(card)
+        self.fit_text()
         if self.words:
             self.select(0)
         else:
