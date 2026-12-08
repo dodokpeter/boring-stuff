@@ -35,6 +35,16 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `translate` - translate a highlighted English, German or Italian word or
+  sentence into Slovak with Claude (base form, article, meanings, example),
+  in a window by the mouse pointer; Enter adds the word to today's words,
+  B opens an online dictionary. `vocab-digest` emails the words through
+  Outlook, one email per language, to `me.vocab-summary-email` (nothing
+  when there are no new words); `boring-setup vocab` schedules it each
+  morning. See issue #125.
+- Boring admin lists keys it doesn't know under **Other** also when they
+  share a section with known ones (e.g. `me.name` beside
+  `me.vocab-summary-email`).
 - **Text actions** in the taskbar Jump List, right after Boring admin
   (re-run `boring-setup taskbar`). See issue #123.
 - `text-actions` - a window that runs a text command (decode/encode

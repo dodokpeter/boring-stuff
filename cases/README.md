@@ -113,7 +113,7 @@ To remove it:
 
 Start a command from anywhere with a keyboard shortcut - most useful for
 the clipboard commands (`clipsave`, `b64d` / `b64e`, `json-pretty`,
-`text-actions`). The
+`text-actions`, `translate`). The
 hotkeys go in `BoringStuff.yml` (or in Boring admin, section **Hotkeys**),
 in AutoHotkey notation - `^` Ctrl, `!` Alt, `+` Shift, `#` Win, then one
 key (a letter, a digit, `F1`-`F24`, `Space`, `Home`, ...):
@@ -597,6 +597,81 @@ Run command:
 Also available from the File Explorer right-click menu on common image
 files (see "Add Boring Stuff to the File Explorer right-click menu"
 above).
+
+### cases/vocab
+
+Translate a highlighted English, German or Italian word or sentence into
+Slovak, collect the words worth learning, and get them by email each
+morning - one email per language. See issue #125.
+
+**Privacy:** the highlighted text is sent to Claude. Don't use it on
+confidential work text.
+
+#### Translate
+A small window by the mouse pointer with the Slovak translation of the
+highlighted text - best started from a global hotkey (see "Global hotkeys"
+above):
+
+    hotkeys:
+      translate: "^!p"   # Ctrl+Alt+P
+
+Run command (a windowed app, no console): `translate`
+
+- It copies the highlighted text (it presses Ctrl+C once the hotkey's keys
+  are let go) and then puts back the text that was in the clipboard. A
+  picture or files in the clipboard are not put back. With nothing
+  highlighted, it translates the clipboard's text.
+- A **word** (up to 3 words) shows its base form (*ging* -> *gehen*), the
+  article and plural of a German or Italian noun (*der Tisch*, *pl. die
+  Tische*), 1-3 Slovak meanings and an example sentence.
+- A **sentence** shows its translation and the 2-3 words in it a learner is
+  least likely to know.
+- **Enter** adds the word to today's words (Up/Down or a click picks one
+  in a sentence; a word's window then closes by itself). **B** opens it in
+  an online dictionary. **Esc** closes.
+- Claude (`claude -p`, no tools) answers in about 5 seconds - mostly starting
+  Claude Code. Other languages are translated too, but can't be added.
+
+The words are kept in `~/.boring-stuff/vocabulary.jsonl` (sent ones stay,
+marked sent). A word already waiting isn't added twice.
+
+#### Vocab-digest
+Emails the words added in translate through Outlook (classic, the account
+already signed in - no password here), one email per language:
+"Slovíčka - nemčina - 8. 12. 2026", with each word's base form, article,
+meanings and the sentence it came from. A language with no new words gets no
+email; with no new words at all, nothing is sent.
+
+Run command:
+
+    vocab-digest          (what is waiting, and whether the morning task is set up)
+    vocab-digest --now    (send now)
+
+Each morning, once set up:
+
+    boring-setup vocab               (--uninstall removes it)
+
+It registers the Windows scheduled task `BoringStuffVocabDigest`, which runs
+daily at `vocab.digestTime`, while you're logged on. A run missed while the
+PC was off or asleep happens as soon as it's on again. A changed time is
+picked up by the next run. The words of an email that failed wait for the
+next run. Messages of the morning run go to
+`~/.boring-stuff/vocab-digest.log`. If Outlook isn't running, it's started
+without a window and the mail is sent before it closes.
+
+Configuration (in `~/.boring-stuff/BoringStuff.yml`, or Boring admin ->
+**Me** and **Vocabulary**):
+
+    me:
+      vocab-summary-email: you@example.com   # without it: no email
+    vocab:
+      digestTime: "07:00:00"
+      folder: ""            # also save each email as a .md file here (empty: off)
+      model: sonnet         # the Claude model translate asks
+      dictionaries:         # {word} = the base form
+        en: https://dictionary.cambridge.org/dictionary/english/{word}
+        de: https://www.dict.cc/?s={word}
+        it: https://www.wordreference.com/itit/{word}
 
 ### cases/webs
 

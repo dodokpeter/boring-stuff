@@ -1,0 +1,216 @@
+#! python3
+# vocab-digest - email the vocabulary picked in translate (issue #125): one
+# email per language (English, German, Italian), through Outlook, to
+# me.vocab-summary-email. A language with no new picks gets no email; with
+# no new picks at all nothing is sent.
+#
+# vocab-digest          show what is waiting and whether the morning task is set up
+# vocab-digest --now    send it now
+#
+# Each morning Windows Task Scheduler runs it (set up by boring-setup vocab,
+# see schedule.py). Sent picks are marked sent; a pick whose email failed
+# waits for the next run. Optionally each email is also saved as a .md file
+# in vocab.folder.
+
+import argparse
+import html
+import sys
+from datetime import datetime
+from pathlib import Path
+
+from cases.vocab.vocabulary import LANGUAGES, mark_sent, read_picks, saved_value, unsent
+from core.configuration.user_conf import config_directory
+from core.policy import ensure_allowed, is_allowed
+from core.stats import record_usage
+
+LOG_NAME = "vocab-digest.log"
+
+
+def subject(language, today):
+    return f"Slovíčka - {LANGUAGES[language]} - {today.day}. {today.month}. {today.year}"
+
+
+def headword(pick):
+    """'der Tisch' - the base form with its article."""
+    article = pick.get("article", "")
+    base = pick.get("base", "")
+    if not article:
+        return base
+    return f"{article}{base}" if article.endswith("'") else f"{article} {base}"
+
+
+def details(pick):
+    parts = [pick.get("part_of_speech", "")]
+    if pick.get("plural"):
+        parts.append(f"pl. {pick['plural']}")
+    return ", ".join(part for part in parts if part)
+
+
+def render_html(language, picks, today):
+    rows = []
+    for pick in picks:
+        example = pick.get("context") or pick.get("example", "")
+        example_sk = pick.get("context_sk") if pick.get("context") else pick.get("example_sk", "")
+        rows.append(
+            "<tr>"
+            f"<td><b>{html.escape(headword(pick))}</b><br><small>{html.escape(details(pick))}</small></td>"
+            f"<td>{html.escape('; '.join(pick.get('meanings') or []))}</td>"
+            f"<td><i>{html.escape(example)}</i><br>{html.escape(example_sk or '')}</td>"
+            "</tr>"
+        )
+    cell = "border:1px solid #ccc;padding:6px;vertical-align:top"
+    table = "".join(rows).replace("<td>", f'<td style="{cell}">')
+    return (
+        '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px">'
+        f"<h2>{html.escape(subject(language, today))}</h2>"
+        f"<p>{len(picks)} {words_label(len(picks))}</p>"
+        '<table style="border-collapse:collapse">'
+        f'<tr><th style="{cell}">Slovo</th><th style="{cell}">Význam</th><th style="{cell}">Veta</th></tr>'
+        f"{table}</table></div>"
+    )
+
+
+def words_label(count):
+    return "slovo" if count == 1 else "slová" if 2 <= count <= 4 else "slov"
+
+
+def render_markdown(language, picks, today):
+    lines = [f"# {subject(language, today)}", ""]
+    for pick in picks:
+        lines.append(f"## {headword(pick)}")
+        if details(pick):
+            lines.append(f"_{details(pick)}_")
+        lines.append("")
+        lines.append("; ".join(pick.get("meanings") or []))
+        example = pick.get("context") or pick.get("example", "")
+        example_sk = pick.get("context_sk") if pick.get("context") else pick.get("example_sk", "")
+        if example:
+            lines.extend(["", f"> {example}", f"> {example_sk or ''}".rstrip()])
+        lines.append("")
+    return "\n".join(lines)
+
+
+def send_with_outlook(to, subject_text, body):
+    """Send an HTML email through Outlook (classic) - the account already
+    signed in, no password here. Outlook not running is started without a
+    window; then the mail is pushed out before this returns."""
+    import time
+
+    import pythoncom
+    import win32com.client
+
+    pythoncom.CoInitialize()
+    try:
+        try:
+            win32com.client.GetActiveObject("Outlook.Application")
+            was_running = True
+        except Exception:  # noqa: BLE001 - not running
+            was_running = False
+        outlook = win32com.client.Dispatch("Outlook.Application")
+        mail = outlook.CreateItem(0)  # olMailItem
+        mail.To = to
+        mail.Subject = subject_text
+        mail.HTMLBody = body
+        mail.Send()
+        if not was_running:
+            # Started just for this: send now, before it may close again.
+            outbox = outlook.Session.GetDefaultFolder(4)  # olFolderOutbox
+            outlook.Session.SendAndReceive(False)
+            for _ in range(60):
+                if outbox.Items.Count == 0:
+                    break
+                time.sleep(1)
+    finally:
+        pythoncom.CoUninitialize()
+
+
+def send_digest(today=None, send=send_with_outlook, log=print):
+    """Send the waiting picks, one email per language. Returns the exit
+    code: 0 when everything due went out (or nothing was due)."""
+    today = today or datetime.now()
+    waiting = unsent(read_picks())
+    if not waiting:
+        log("No new words - nothing to send.")
+        return 0
+
+    email = (saved_value("me.vocab-summary-email") or "").strip()
+    folder = (saved_value("vocab.folder") or "").strip()
+    if not email and not folder:
+        log("Not sent: set me.vocab-summary-email (or vocab.folder) in BoringStuff.yml or in Boring admin.")
+        return 1
+    if not email:
+        log("No me.vocab-summary-email set - saving the files only.")
+
+    failed = False
+    for language in LANGUAGES:
+        picks = [pick for pick in waiting if pick["language"] == language]
+        if not picks:
+            continue
+        title = subject(language, today)
+        try:
+            if email:
+                send(email, title, render_html(language, picks, today))
+            if folder:
+                name = f"vocabulary-{language}-{today:%Y-%m-%d}.md"
+                (Path(folder) / name).write_text(render_markdown(language, picks, today) + "\n", encoding="utf-8")
+        except Exception as error:  # noqa: BLE001 - the picks wait for the next run
+            failed = True
+            log(f"{title}: not sent - {error}")
+            continue
+        mark_sent([pick["id"] for pick in picks], today)
+        log(f"{title}: {len(picks)} {words_label(len(picks))} sent" + (f" to {email}" if email else ""))
+    return 1 if failed else 0
+
+
+def status():
+    waiting = unsent(read_picks())
+    if waiting:
+        counts = ", ".join(
+            f"{LANGUAGES[language]} {sum(pick['language'] == language for pick in waiting)}"
+            for language in LANGUAGES
+            if any(pick["language"] == language for pick in waiting)
+        )
+        print(f"Waiting to be sent: {counts}.")
+    else:
+        print("No new words waiting.")
+    email = saved_value("me.vocab-summary-email")
+    print(f"Email: {email or 'not set (me.vocab-summary-email)'}")
+    if sys.platform == "win32":
+        from cases.vocab import schedule
+
+        print(schedule.describe())
+
+
+def log_to_file(message):
+    """The scheduled run has no console: its messages go to a log file."""
+    path = config_directory() / LOG_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as file:
+        file.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {message}\n")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Email the vocabulary picked in translate, one email per language")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--now", action="store_true", help="send the waiting words now")
+    group.add_argument("--run", action="store_true", help=argparse.SUPPRESS)  # what the morning task runs
+    args = parser.parse_args(argv)
+
+    if args.run:  # no console here - nothing may prompt or print
+        if not is_allowed("vocab-digest"):
+            sys.exit(1)
+        record_usage("vocab-digest")
+        from cases.vocab import schedule
+
+        schedule.sync_time(log=log_to_file)
+        sys.exit(send_digest(log=log_to_file))
+
+    ensure_allowed("vocab-digest")
+    record_usage("vocab-digest")
+    if args.now:
+        sys.exit(send_digest())
+    status()
+
+
+if __name__ == "__main__":
+    main()

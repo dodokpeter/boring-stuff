@@ -37,6 +37,8 @@ SECTION_TITLES = {
     "openwebs": "Open webs",
     "policy": "Commands",
     "hotkeys": "Hotkeys",
+    "me": "Me",
+    "vocab": "Vocabulary",
 }
 OTHER = "Other"
 
@@ -218,10 +220,10 @@ class ConfigModel:
             Entry(s.key, s.path, SECTION_TITLES.get(s.path[0], OTHER), s.label, s.description, s.type, s)
             for s in registry.SETTINGS
         ]
-        known = {s.path[0] for s in registry.SETTINGS}
+        registered = [s.path for s in registry.SETTINGS]
         for path, value in walk_leaves(self.data):
-            if path[0] in known:
-                continue
+            if any(path[: len(known)] == known for known in registered):
+                continue  # a registered key, or inside one (a group of openwebs, a hotkey)
             kind = registry.NUMBER if isinstance(value, int) and not isinstance(value, bool) else registry.TEXT
             if isinstance(value, (list, bool)) or value is None:
                 kind = "readonly"

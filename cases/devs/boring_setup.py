@@ -10,6 +10,9 @@
 # boring-setup hotkeys                    global hotkeys from the `hotkeys`
 #                                         setting (AutoHotkey v2, issue #109)
 # boring-setup hotkeys --uninstall        remove them again
+# boring-setup vocab                      the morning vocab-digest task
+#                                         (issue #125)
+# boring-setup vocab --uninstall          remove it again
 #
 # Works the same from a git clone and after `uv tool install`: the setup
 # points at the commands installed beside this one (core/wrappers.py). Re-run
@@ -21,7 +24,7 @@ import sys
 from core.policy import ensure_allowed
 from core.stats import record_usage
 
-TARGETS = ("taskbar", "explorer-menu", "hotkeys")
+TARGETS = ("taskbar", "explorer-menu", "hotkeys", "vocab")
 
 
 def run_setup(target, uninstall):
@@ -31,8 +34,10 @@ def run_setup(target, uninstall):
         from cases.devs.taskbar import setup_taskbar_icon as setup
     elif target == "explorer-menu":
         from cases.devs.explorer_menu import setup_explorer_menu as setup
-    else:
+    elif target == "hotkeys":
         from cases.devs.hotkeys import setup_hotkeys as setup
+    else:
+        from cases.vocab import schedule as setup
     setup.main(["--uninstall"] if uninstall else [])
 
 
@@ -40,7 +45,8 @@ def main(argv=None):
     ensure_allowed("boring-setup")
     record_usage("boring-setup")
     parser = argparse.ArgumentParser(
-        description="Set up (or remove) the taskbar icon, the Explorer menu or the global hotkeys"
+        description="Set up (or remove) the taskbar icon, the Explorer menu, the global hotkeys "
+        "or the morning vocabulary email"
     )
     parser.add_argument("target", choices=TARGETS, help="what to set up")
     parser.add_argument("--uninstall", action="store_true", help="remove it instead of setting it up")

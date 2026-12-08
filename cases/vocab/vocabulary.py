@@ -1,0 +1,122 @@
+# The day's vocabulary picks (issue #125): words added in translate's popup,
+# one JSON line each in ~/.boring-stuff/vocabulary.jsonl, until vocab-digest
+# has emailed them - then they're marked sent (kept, never deleted).
+
+import json
+import uuid
+from datetime import datetime
+
+from core.configuration.settings import read
+from core.configuration.user_conf import DEFAULT_CONFIG_NAME, config_directory, write_atomically, yaml_handler
+
+FILE_NAME = "vocabulary.jsonl"
+LANGUAGES = {"en": "angličtina", "de": "nemčina", "it": "taliančina"}  # in the order the emails go
+
+
+def saved_value(key):
+    """The value of registered setting `key` in BoringStuff.yml, or its
+    default - read without creating the file and never prompted for."""
+    try:
+        path = config_directory() / DEFAULT_CONFIG_NAME
+        data = yaml_handler().load(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except Exception:  # noqa: BLE001 - an unreadable config has the defaults
+        data = {}
+    return read(data or {}, key)
+
+
+def vocabulary_path():
+    return config_directory() / FILE_NAME
+
+
+def read_picks():
+    """Every pick, oldest first. Lines that aren't a pick are skipped - a
+    damaged line must not stop the morning email."""
+    path = vocabulary_path()
+    if not path.is_file():
+        return []
+    picks = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            pick = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(pick, dict) and pick.get("id") and pick.get("language") in LANGUAGES:
+            picks.append(pick)
+    return picks
+
+
+def write_picks(picks):
+    path = vocabulary_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomically(path, "".join(json.dumps(pick, ensure_ascii=False) + "\n" for pick in picks))
+
+
+def unsent(picks):
+    return [pick for pick in picks if not pick.get("sent")]
+
+
+def same_word(a, b):
+    return a["language"] == b["language"] and a["base"].casefold() == b["base"].casefold()
+
+
+def add_pick(word, now=None):
+    """Add `word` (a translator word: language, base, meanings, ...) to the
+    picks. Returns False if it's already waiting to be sent."""
+    if word.get("language") not in LANGUAGES:
+        raise ValueError(f"Only {', '.join(LANGUAGES)} words can be added.")
+    picks = read_picks()
+    if any(same_word(pick, word) for pick in unsent(picks)):
+        return False
+    pick = {
+        "id": uuid.uuid4().hex,
+        "added": (now or datetime.now()).isoformat(timespec="seconds"),
+        "sent": None,
+        **{key: word.get(key, "") for key in WORD_FIELDS},
+    }
+    path = vocabulary_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as file:
+        file.write(json.dumps(pick, ensure_ascii=False) + "\n")
+    return True
+
+
+def mark_sent(ids, now=None):
+    """Mark the picks with these ids sent."""
+    ids = set(ids)
+    when = (now or datetime.now()).isoformat(timespec="seconds")
+    picks = read_picks_keeping_everything()
+    for pick in picks:
+        if isinstance(pick, dict) and pick.get("id") in ids:
+            pick["sent"] = when
+    write_picks(picks)
+
+
+def read_picks_keeping_everything():
+    """Like read_picks(), but keeps every valid JSON line, so rewriting the
+    file loses nothing it didn't understand."""
+    path = vocabulary_path()
+    if not path.is_file():
+        return []
+    kept = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            kept.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return kept
+
+
+# What a pick keeps of a translated word (see translator.py).
+WORD_FIELDS = (
+    "language",
+    "word",
+    "base",
+    "article",
+    "plural",
+    "part_of_speech",
+    "meanings",
+    "example",
+    "example_sk",
+    "context",
+    "context_sk",
+)

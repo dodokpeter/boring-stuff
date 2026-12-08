@@ -1,0 +1,293 @@
+# translate - translate the highlighted English, German or Italian word or
+# sentence into Slovak, in a small window by the mouse pointer (issue #125).
+#
+# Best started from a global hotkey (boring-setup hotkeys), e.g.
+#   hotkeys:
+#     translate: "^!p"
+# It copies the highlighted text (and puts the clipboard back), asks Claude,
+# and shows the base form, article, meanings and an example - for a
+# sentence, its translation and its 2-3 harder words.
+#
+#   Up/Down  pick a word (a sentence)
+#   Enter    add the word to today's picks - vocab-digest emails them
+#   B        open the word in an online dictionary
+#   Esc      close
+#
+# The highlighted text is sent to Claude: don't use it on confidential text.
+
+import threading
+import webbrowser
+from pathlib import Path
+from tkinter import messagebox
+
+import customtkinter as ctk
+
+from cases.vocab import selection, translator
+from cases.vocab.vocabulary import LANGUAGES, add_pick
+from core.icon import generate_icon
+from core.policy import ensure_allowed
+from core.stats import record_usage
+
+TITLE = "Translate"
+ICON_PATH = Path.home() / ".boring-stuff" / "boring.ico"
+WIDTH = 460
+ERROR = ("#c42b1c", "#ff6b6b")
+MUTED = ("gray40", "gray65")
+OK = ("#3d6b1f", "#9cc26b")
+SELECTED = ("#dbe8f5", "#1f3a52")
+SHOWN_SOURCE = 300  # characters of the highlighted text shown on top
+
+
+def headword(word):
+    article = word.get("article", "")
+    if not article:
+        return word["base"]
+    return f"{article}{word['base']}" if article.endswith("'") else f"{article} {word['base']}"
+
+
+def word_details(word):
+    """'podstatné meno, pl. die Tische'"""
+    parts = (word.get("part_of_speech"), word.get("plural") and f"pl. {word['plural']}")
+    return ", ".join(part for part in parts if part)
+
+
+def word_text(word):
+    """The lines under a word's heading: meanings, then the example."""
+    lines = []
+    if word.get("meanings"):
+        lines.append("; ".join(word["meanings"]))
+    if word.get("example"):
+        lines.append(f"{word['example']}  -  {word.get('example_sk', '')}".rstrip(" -"))
+    return "\n".join(lines)
+
+
+class TranslateApp(ctk.CTk):
+    def __init__(self, text, translate=translator.translate, add=add_pick, open_url=webbrowser.open, position=None):
+        super().__init__()
+        self.source = " ".join(text.split())
+        self.translate_text = translate
+        self.add = add
+        self.open_url = open_url
+        self.result = None
+        self.error = None
+        self.words = []
+        self.cards = []
+        self.current = 0
+        self.added = set()
+        self.closing = []
+
+        self.title(TITLE)
+        self.resizable(False, False)
+        try:
+            generate_icon(ICON_PATH)
+            self.iconbitmap(str(ICON_PATH))
+        except Exception:  # noqa: BLE001 - an icon is not worth failing over
+            pass
+        self.grid_columnconfigure(0, weight=1)
+
+        shown = self.source if len(self.source) <= SHOWN_SOURCE else self.source[:SHOWN_SOURCE] + " ..."
+        self.source_label = ctk.CTkLabel(
+            self,
+            text=shown or "(nothing highlighted)",
+            wraplength=WIDTH - 32,
+            justify="left",
+            anchor="w",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        )
+        self.source_label.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 4))
+        self.translation = ctk.CTkLabel(self, text="Translating ...", wraplength=WIDTH - 32, justify="left", anchor="w")
+        self.translation.grid(row=1, column=0, sticky="ew", padx=16)
+        self.word_area = ctk.CTkFrame(self, fg_color="transparent")
+        self.word_area.grid(row=2, column=0, sticky="ew", padx=10, pady=(6, 0))
+        self.word_area.grid_columnconfigure(0, weight=1)
+
+        bottom = ctk.CTkFrame(self, fg_color="transparent")
+        bottom.grid(row=3, column=0, sticky="ew", padx=16, pady=12)
+        bottom.grid_columnconfigure(0, weight=1)
+        self.status = ctk.CTkLabel(bottom, text="", anchor="w", justify="left", wraplength=WIDTH - 32)
+        self.status.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 6))
+        self.add_button = ctk.CTkButton(
+            bottom, text="Add (Enter)", width=110, command=self.add_current, state="disabled"
+        )
+        self.add_button.grid(row=1, column=0, sticky="w")
+        self.dictionary_button = ctk.CTkButton(
+            bottom,
+            text="Dictionary (B)",
+            width=110,
+            command=self.open_dictionary,
+            state="disabled",
+            fg_color="transparent",
+            border_width=1,
+            text_color=("gray10", "gray90"),
+        )
+        self.dictionary_button.grid(row=1, column=1, padx=8)
+        ctk.CTkButton(
+            bottom,
+            text="Close (Esc)",
+            width=90,
+            command=self.destroy,
+            fg_color="transparent",
+            border_width=1,
+            text_color=("gray10", "gray90"),
+        ).grid(row=1, column=2)
+
+        self.bind("<Return>", lambda _event: self.add_current())
+        self.bind("<KP_Enter>", lambda _event: self.add_current())
+        self.bind("<Escape>", lambda _event: self.destroy())
+        self.bind("<Key-b>", lambda _event: self.open_dictionary())
+        self.bind("<Key-B>", lambda _event: self.open_dictionary())
+        self.bind("<Down>", lambda _event: self.select(self.current + 1))
+        self.bind("<Up>", lambda _event: self.select(self.current - 1))
+
+        self.place_near(position)
+        self.lift()
+        self.attributes("-topmost", True)  # started by a hotkey: come to the front
+        self.pending = [
+            self.after(300, lambda: self.attributes("-topmost", False)),
+            self.after(50, self.focus_force),
+        ]
+
+    def destroy(self):
+        for job in self.pending:
+            try:
+                self.after_cancel(job)
+            except Exception:  # noqa: BLE001 - already run
+                pass
+        self.pending = []
+        super().destroy()
+
+    def place_near(self, position):
+        """Just below the mouse pointer, kept on the screen."""
+        if position is None:
+            return
+        self.update_idletasks()
+        x, y = position
+        x = max(0, min(x - 40, self.winfo_screenwidth() - WIDTH - 10))
+        y = max(0, min(y + 20, self.winfo_screenheight() - 420))
+        self.geometry(f"+{x}+{y}")
+
+    # --- translating ----------------------------------------------------------
+
+    def start(self):
+        """Translate in the background; the window stays responsive."""
+        if not self.source:
+            self.show({"error": "Nothing is highlighted - highlight a word or a sentence first."})
+            return
+        threading.Thread(target=self.work, daemon=True).start()
+        self.pending.append(self.after(100, self.poll))
+
+    def work(self):
+        try:
+            self.result = self.translate_text(self.source)
+        except Exception as error:  # noqa: BLE001 - shown in the window
+            self.error = str(error)
+
+    def poll(self):
+        if self.result is None and self.error is None:
+            self.pending.append(self.after(100, self.poll))
+            return
+        self.show(self.result if self.error is None else {"error": self.error})
+
+    def show(self, result):
+        if "error" in result:
+            self.translation.configure(text="")
+            self.set_status(result["error"], ERROR)
+            return
+        self.result = result
+        self.words = result["words"]
+        language = result["language"]
+        if language not in LANGUAGES:
+            self.translation.configure(text=result["translation"])
+            self.set_status("Not English, German or Italian - shown, but it can't be added.", MUTED)
+            return
+        label = LANGUAGES[language]
+        if result["kind"] == "sentence":
+            self.translation.configure(text=f"{result['translation']}\n\n({label})")
+        else:
+            self.translation.configure(text=f"({label})")
+        for index, word in enumerate(self.words):
+            card = ctk.CTkFrame(self.word_area, corner_radius=6, fg_color="transparent")
+            card.grid(row=index, column=0, sticky="ew", pady=2)
+            card.grid_columnconfigure(0, weight=1)
+            heading = headword(word) + (f"   {word_details(word)}" if word_details(word) else "")
+            labels = [
+                ctk.CTkLabel(card, text=heading, anchor="w", font=ctk.CTkFont(weight="bold")),
+                ctk.CTkLabel(card, text=word_text(word), justify="left", anchor="w", wraplength=WIDTH - 56),
+            ]
+            for row, label in enumerate(labels):
+                label.grid(row=row, column=0, sticky="ew", padx=10, pady=(6 if row == 0 else 0, 6 if row else 0))
+            for widget in (card, *labels):
+                widget.bind("<Button-1>", lambda _event, i=index: self.select(i))
+            self.cards.append(card)
+        if self.words:
+            self.select(0)
+        else:
+            self.set_status("No words to add from this sentence.", MUTED)
+
+    # --- words ---------------------------------------------------------------
+
+    def select(self, index):
+        if not self.words:
+            return
+        self.current = max(0, min(index, len(self.words) - 1))
+        for i, card in enumerate(self.cards):
+            card.configure(fg_color=SELECTED if i == self.current else "transparent")
+        word = self.words[self.current]
+        added = self.current in self.added
+        self.add_button.configure(state="disabled" if added else "normal")
+        self.dictionary_button.configure(state="normal" if translator.dictionary_url(word) else "disabled")
+        self.set_status("Added to today's words." if added else "", OK)
+
+    def add_current(self):
+        if not self.words or self.current in self.added:
+            return
+        word = self.words[self.current]
+        try:
+            new = self.add(word)
+        except Exception as error:  # noqa: BLE001 - shown in the window
+            self.set_status(f"Couldn't add it: {error}", ERROR)
+            return
+        self.added.add(self.current)
+        self.add_button.configure(state="disabled")
+        self.set_status("Added to today's words." if new else "Already in today's words.", OK)
+        if self.result["kind"] == "word":
+            self.pending.append(self.after(700, self.destroy))
+
+    def open_dictionary(self):
+        if not self.words:
+            return
+        url = translator.dictionary_url(self.words[self.current])
+        if url:
+            self.open_url(url)
+
+    def set_status(self, text, color):
+        self.status.configure(text=text, text_color=color)
+
+
+def mouse_position():
+    try:
+        import win32api
+
+        return win32api.GetCursorPos()
+    except Exception:  # noqa: BLE001 - no pywin32: the window goes where Tk puts it
+        return None
+
+
+def main(argv=None):
+    """Started by translate.exe, a gui-script with no console: an error is
+    shown in a message box."""
+    ensure_allowed("translate", window=True)
+    record_usage("translate")
+    text, _copied = selection.highlighted_text()  # before a window takes the focus away
+    try:
+        ctk.set_appearance_mode("system")
+        app = TranslateApp(text, position=mouse_position())
+        app.start()
+        app.mainloop()
+    except Exception as error:  # noqa: BLE001 - nowhere else to report it
+        messagebox.showerror(TITLE, f"Translate stopped:\n\n{error}")
+        raise
+
+
+if __name__ == "__main__":
+    main()
