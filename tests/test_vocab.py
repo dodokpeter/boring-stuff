@@ -1,0 +1,373 @@
+# translate + vocab-digest (issue #125): the picks, the translator's reply,
+# the highlighted text, the morning emails and the scheduled task. Claude,
+# Outlook, the clipboard and schtasks are faked. conftest.py points the home
+# folder at tmp_path, so ~/.boring-stuff is a fresh folder in every test.
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+import pytest
+
+from cases.vocab import digest, schedule, selection, translator, vocabulary
+
+TISCH = {
+    "language": "de",
+    "word": "Tisch",
+    "base": "Tisch",
+    "article": "der",
+    "plural": "die Tische",
+    "part_of_speech": "podstatné meno",
+    "meanings": ["stôl"],
+    "example": "Der Tisch ist neu.",
+    "example_sk": "Stôl je nový.",
+    "context": "",
+    "context_sk": "",
+}
+TODAY = datetime(2026, 12, 8, 7, 0)
+
+
+def config(text):
+    folder = Path.home() / ".boring-stuff"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "BoringStuff.yml").write_text(text, encoding="utf-8")
+
+
+def word(**changes):
+    return {**TISCH, **changes}
+
+
+# --- the picks ------------------------------------------------------------------
+
+
+def test_a_pick_is_stored_once_until_it_is_sent():
+    assert vocabulary.add_pick(word(), now=TODAY)
+    assert not vocabulary.add_pick(word(base="tisch"), now=TODAY)  # same word, any case
+    assert vocabulary.add_pick(word(language="it", base="tavolo", article="il"), now=TODAY)
+
+    picks = vocabulary.read_picks()
+    assert [p["base"] for p in picks] == ["Tisch", "tavolo"]
+    assert picks[0]["sent"] is None and picks[0]["added"] == "2026-12-08T07:00:00"
+    assert picks[0]["meanings"] == ["stôl"]
+
+    vocabulary.mark_sent([picks[0]["id"]], TODAY)
+    assert [p["base"] for p in vocabulary.unsent(vocabulary.read_picks())] == ["tavolo"]
+    assert vocabulary.add_pick(word(), now=TODAY)  # sent before: it can come again
+
+
+def test_only_english_german_and_italian_words_are_added():
+    with pytest.raises(ValueError):
+        vocabulary.add_pick(word(language="other"))
+
+
+def test_a_damaged_line_is_skipped_and_kept():
+    vocabulary.add_pick(word(), now=TODAY)
+    path = vocabulary.vocabulary_path()
+    path.write_text(path.read_text(encoding="utf-8") + "not json\n", encoding="utf-8")
+    assert len(vocabulary.read_picks()) == 1
+    vocabulary.mark_sent([vocabulary.read_picks()[0]["id"]], TODAY)
+    assert vocabulary.read_picks()[0]["sent"]
+
+
+def test_a_saved_value_or_its_default():
+    assert vocabulary.saved_value("vocab.model") == "sonnet"
+    config("vocab:\n  model: haiku\n")
+    assert vocabulary.saved_value("vocab.model") == "haiku"
+    assert not (Path.home() / ".boring-stuff" / "vocabulary.jsonl").exists()
+
+
+# --- the translator --------------------------------------------------------------
+
+
+def reply(**data):
+    return "Here it is:\n```json\n" + json.dumps(data, ensure_ascii=False) + "\n```"
+
+
+def test_a_word_is_translated_with_the_configured_model():
+    asked = []
+
+    def ask(prompt, model):
+        asked.append((prompt, model))
+        return reply(
+            language="de", kind="word", translation="stôl", words=[{k: TISCH[k] for k in TISCH if k != "language"}]
+        )
+
+    result = translator.translate("  Tisch \n", ask=ask)
+
+    assert result["language"] == "de" and result["kind"] == "word"
+    assert result["words"][0]["base"] == "Tisch"
+    assert result["words"][0]["language"] == "de"
+    assert result["words"][0]["context"] == ""
+    assert "<text>\nTisch\n</text>" in asked[0][0]
+    assert asked[0][1] == "sonnet"
+
+
+def test_a_sentence_keeps_its_words_and_their_context():
+    text = "Il servizio era lentissimo."
+    result = translator.parse_reply(
+        reply(
+            language="it",
+            kind="sentence",
+            translation="Obsluha bola veľmi pomalá.",
+            words=[{"word": "lentissimo", "base": "lento", "meanings": ["pomalý", "", "x", "y"]}, {"word": ""}],
+        ),
+        text,
+    )
+    assert [w["base"] for w in result["words"]] == ["lento"]
+    assert result["words"][0]["meanings"] == ["pomalý", "x", "y"]
+    assert result["words"][0]["context"] == text
+    assert result["words"][0]["context_sk"] == "Obsluha bola veľmi pomalá."
+
+
+def test_another_language_is_shown_but_has_no_dictionary():
+    result = translator.parse_reply(reply(language="fr", kind="word", translation="stôl", words=[]), "table")
+    assert result["language"] == "other"
+    assert translator.dictionary_url({"language": "other", "base": "table"}) is None
+
+
+@pytest.mark.parametrize("text", ["no json here", "{not json}", reply(language="de", kind="word", words=[])])
+def test_a_useless_reply_is_an_error(text):
+    with pytest.raises(translator.TranslationError):
+        translator.parse_reply(text, "Tisch")
+
+
+@pytest.mark.parametrize("text", ["", "   ", "x" * (translator.MAX_CHARS + 1)])
+def test_nothing_or_too_much_text_is_refused_before_asking(text):
+    with pytest.raises(translator.TranslationError):
+        translator.translate(text, ask=lambda *_args: pytest.fail("asked"))
+
+
+def test_the_dictionary_url_uses_the_base_form():
+    assert translator.dictionary_url(word(base="Straße")) == "https://www.dict.cc/?s=Stra%C3%9Fe"
+    config("vocab:\n  dictionaries:\n    de: https://www.duden.de/suchen/dudenonline/{word}\n")
+    assert translator.dictionary_url(word()) == "https://www.duden.de/suchen/dudenonline/Tisch"
+
+
+# --- the highlighted text ----------------------------------------------------------
+
+
+class FakeClipboard:
+    def __init__(self, text, copies=None, keys=0):
+        self.value = text
+        self.seq = 1
+        self.copies = copies  # what Ctrl+C puts in, None: nothing highlighted
+        self.keys = keys  # how many checks the hotkey's keys stay down
+        self.pressed = 0
+
+    def sequence(self):
+        return self.seq
+
+    def text(self):
+        return self.value
+
+    def set_text(self, text):
+        self.value = text
+        self.seq += 1
+
+    def keys_down(self):
+        self.keys -= 1
+        return self.keys >= 0
+
+    def press_copy(self):
+        self.pressed += 1
+        if self.copies is not None:
+            self.set_text(self.copies)
+
+
+def test_the_highlighted_text_is_copied_and_the_clipboard_put_back():
+    clipboard = FakeClipboard("what I had", copies="Tisch", keys=3)
+    assert selection.highlighted_text(clipboard, sleep=lambda _s: None) == ("Tisch", True)
+    assert clipboard.value == "what I had"
+    assert clipboard.pressed == 1
+
+
+def test_nothing_highlighted_falls_back_to_the_clipboard():
+    clipboard = FakeClipboard("copied before", copies=None)
+    assert selection.highlighted_text(clipboard, sleep=lambda _s: None) == ("copied before", False)
+
+
+def test_a_clipboard_without_text_is_left_with_the_copied_text():
+    clipboard = FakeClipboard(None, copies="Tisch")
+    assert selection.highlighted_text(clipboard, sleep=lambda _s: None) == ("Tisch", True)
+    assert clipboard.value == "Tisch"
+
+
+# --- the morning emails -------------------------------------------------------------
+
+
+@pytest.fixture
+def sent():
+    return []
+
+
+def fake_send(sent):
+    return lambda to, subject, body: sent.append((to, subject, body))
+
+
+def add_three():
+    vocabulary.add_pick(word(), now=TODAY)
+    vocabulary.add_pick(word(base="Stuhl", meanings=["stolička"]), now=TODAY)
+    vocabulary.add_pick(
+        word(
+            language="it",
+            base="lento",
+            article="",
+            plural="",
+            context="Era lentissimo.",
+            context_sk="Bol veľmi pomalý.",
+        ),
+        now=TODAY,
+    )
+
+
+def test_one_email_per_language_with_new_words(sent):
+    config("me:\n  vocab-summary-email: me@example.com\n")
+    add_three()
+    logged = []
+
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=logged.append) == 0
+
+    assert [(to, subject) for to, subject, _body in sent] == [
+        ("me@example.com", "Slovíčka - nemčina - 8. 12. 2026"),
+        ("me@example.com", "Slovíčka - taliančina - 8. 12. 2026"),
+    ]
+    german, italian = sent[0][2], sent[1][2]
+    assert "der Tisch" in german and "stolička" in german and "2 slová" in german
+    assert "Era lentissimo." in italian and "Bol veľmi pomalý." in italian
+    assert vocabulary.unsent(vocabulary.read_picks()) == []
+
+    sent.clear()
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=logged.append) == 0
+    assert sent == []  # nothing new - nothing sent
+    assert logged[-1] == "No new words - nothing to send."
+
+
+def test_no_email_address_sends_nothing_and_keeps_the_words(sent):
+    add_three()
+    logged = []
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=logged.append) == 1
+    assert sent == []
+    assert "me.vocab-summary-email" in logged[0]
+    assert len(vocabulary.unsent(vocabulary.read_picks())) == 3
+
+
+def test_a_failed_email_keeps_its_words_for_the_next_run(sent):
+    config("me:\n  vocab-summary-email: me@example.com\n")
+    add_three()
+
+    def send(to, subject, body):
+        if "nemčina" in subject:
+            raise RuntimeError("Outlook is not available")
+        sent.append(subject)
+
+    logged = []
+    assert digest.send_digest(TODAY, send=send, log=logged.append) == 1
+    assert sent == ["Slovíčka - taliančina - 8. 12. 2026"]
+    assert {p["language"] for p in vocabulary.unsent(vocabulary.read_picks())} == {"de"}
+    assert any("Outlook is not available" in line for line in logged)
+
+
+def test_a_copy_is_saved_to_the_folder(tmp_path, sent):
+    folder = tmp_path / "copies"
+    folder.mkdir()
+    config(f"me:\n  vocab-summary-email: me@example.com\nvocab:\n  folder: '{folder}'\n")
+    add_three()
+
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0
+
+    assert sorted(p.name for p in folder.iterdir()) == [
+        "vocabulary-de-2026-12-08.md",
+        "vocabulary-it-2026-12-08.md",
+    ]
+    text = (folder / "vocabulary-de-2026-12-08.md").read_text(encoding="utf-8")
+    assert text.startswith("# Slovíčka - nemčina - 8. 12. 2026")
+    assert "## der Tisch" in text and "> Der Tisch ist neu." in text
+
+
+def test_a_folder_without_an_email_still_gets_the_copy(tmp_path, sent):
+    config(f"vocab:\n  folder: '{tmp_path}'\n")
+    add_three()
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0
+    assert sent == []
+    assert (tmp_path / "vocabulary-it-2026-12-08.md").is_file()
+
+
+def test_html_is_escaped():
+    body = digest.render_html("de", [word(base="<b>x</b>", article="")], TODAY)
+    assert "&lt;b&gt;x&lt;/b&gt;" in body and "<b>x</b>" not in body
+
+
+def test_an_elided_article_has_no_space():
+    assert digest.headword({"article": "l'", "base": "acqua"}) == "l'acqua"
+
+
+# --- the scheduled task --------------------------------------------------------------
+
+
+def test_the_task_starts_when_available_and_runs_the_digest():
+    xml = schedule.task_xml("07:30:00", today=TODAY.date())
+    assert "<StartBoundary>2026-12-08T07:30:00</StartBoundary>" in xml
+    assert "<StartWhenAvailable>true</StartWhenAvailable>" in xml
+    assert "<LogonType>InteractiveToken</LogonType>" in xml
+    assert "digest.py&quot;" not in xml and 'digest.py" --run' in xml
+
+
+class Schtasks:
+    def __init__(self, time_of_day=None):
+        self.calls = []
+        self.time = time_of_day
+
+    def __call__(self, *args):
+        self.calls.append(args)
+        if args[0] == "/Query":
+            if self.time is None:
+                return Result(1, "")
+            return Result(0, f"<Task><StartBoundary>2026-12-08T{self.time}</StartBoundary></Task>")
+        if args[0] == "/Create":
+            self.time = "set"
+        return Result(0, "")
+
+
+class Result:
+    def __init__(self, returncode, stdout):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, ""
+
+
+def test_setup_registers_at_the_configured_time(monkeypatch, capsys):
+    config('vocab:\n  digestTime: "06:45:00"\n')
+    fake = Schtasks()
+    monkeypatch.setattr(schedule, "schtasks", fake)
+    created = []
+    monkeypatch.setattr(schedule, "register", created.append)
+
+    schedule.main([])
+
+    assert created == ["06:45:00"]
+    out = capsys.readouterr().out
+    assert "06:45" in out and "me.vocab-summary-email" in out
+
+
+def test_the_morning_run_moves_a_task_whose_time_changed(monkeypatch):
+    config('vocab:\n  digestTime: "06:45:00"\n')
+    monkeypatch.setattr(schedule, "schtasks", Schtasks("07:00:00"))
+    moved = []
+    monkeypatch.setattr(schedule, "register", moved.append)
+
+    schedule.sync_time(log=lambda _m: None)
+    assert moved == ["06:45:00"]
+
+    monkeypatch.setattr(schedule, "schtasks", Schtasks("06:45:00"))
+    moved.clear()
+    schedule.sync_time(log=lambda _m: None)
+    assert moved == []
+
+
+def test_uninstall(monkeypatch, capsys):
+    fake = Schtasks("07:00:00")
+    monkeypatch.setattr(schedule, "schtasks", fake)
+    schedule.main(["--uninstall"])
+    assert fake.calls[-1][:3] == ("/Delete", "/TN", schedule.TASK_NAME)
+
+    monkeypatch.setattr(schedule, "schtasks", Schtasks(None))
+    schedule.main(["--uninstall"])
+    assert "nothing to remove" in capsys.readouterr().out

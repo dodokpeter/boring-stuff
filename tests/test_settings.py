@@ -27,6 +27,13 @@ EXPECTED_KEYS = {
     "openwebs",
     "policy.disabled",
     "hotkeys",
+    "me.vocab-summary-email",
+    "vocab.digestTime",
+    "vocab.folder",
+    "vocab.model",
+    "vocab.dictionaries.en",
+    "vocab.dictionaries.de",
+    "vocab.dictionaries.it",
 }
 
 

@@ -101,6 +101,31 @@ def check_url_groups(value):
             check_url(url)
 
 
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def check_optional_email(value):
+    """Empty (no email) or one email address."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return
+    if not isinstance(value, str) or not EMAIL_PATTERN.match(value.strip()):
+        raise ValueError(f"'{value}' is not an email address.")
+
+
+def check_optional_folder(value):
+    """Empty (off) or an accessible directory."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return
+    check_existing_folder(value)
+
+
+def check_word_url(value):
+    """An http(s) URL with {word} where the looked-up word goes."""
+    check_url(value)
+    if "{word}" not in value:
+        raise ValueError(f"'{value}' has no {{word}} - put it where the word goes in the URL.")
+
+
 ALWAYS_ALLOWED_COMMAND = "boring-admin"  # the way back - see core/policy.py
 
 
@@ -367,6 +392,76 @@ SETTINGS = (
         check_hotkeys,
     ),
 )
+
+VOCAB_SETTINGS = (
+    Setting(
+        "me.vocab-summary-email",
+        TEXT,
+        "",
+        "Vocabulary email",
+        "Where vocab-digest sends the morning vocabulary emails (through Outlook). Empty: no email.",
+        ("vocab-digest",),
+        check_optional_email,
+    ),
+    Setting(
+        "vocab.digestTime",
+        TIME,
+        "07:00:00",
+        "Vocabulary email time",
+        "When Windows Task Scheduler runs vocab-digest each morning (HH:MM:00); "
+        "a run missed while the PC was off happens after it starts. Apply with boring-setup vocab.",
+        ("vocab-digest",),
+        check_schedule_time,
+    ),
+    Setting(
+        "vocab.folder",
+        FOLDER,
+        "",
+        "Vocabulary copy folder",
+        "vocab-digest also saves each email as a .md file here. Empty: no copy.",
+        ("vocab-digest",),
+        check_optional_folder,
+    ),
+    Setting(
+        "vocab.model",
+        TEXT,
+        "sonnet",
+        "Translation model",
+        "The Claude model translate asks: sonnet (default), haiku or opus. Each answer takes about "
+        "5 seconds, mostly starting Claude Code; haiku is no faster and now and then mixes in another language.",
+        ("translate",),
+        check_not_empty,
+    ),
+    Setting(
+        "vocab.dictionaries.en",
+        URL,
+        "https://dictionary.cambridge.org/dictionary/english/{word}",
+        "English dictionary",
+        "Opened by translate's Dictionary button; {word} is the word's base form.",
+        ("translate",),
+        check_word_url,
+    ),
+    Setting(
+        "vocab.dictionaries.de",
+        URL,
+        "https://www.dict.cc/?s={word}",
+        "German dictionary",
+        "Opened by translate's Dictionary button; {word} is the word's base form.",
+        ("translate",),
+        check_word_url,
+    ),
+    Setting(
+        "vocab.dictionaries.it",
+        URL,
+        "https://www.wordreference.com/itit/{word}",
+        "Italian dictionary",
+        "Opened by translate's Dictionary button; {word} is the word's base form.",
+        ("translate",),
+        check_word_url,
+    ),
+)
+
+SETTINGS = SETTINGS + VOCAB_SETTINGS
 
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
