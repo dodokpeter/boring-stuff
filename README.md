@@ -25,6 +25,22 @@ uv tool update-shell
 To work on Boring Stuff: `git clone` it, then `uv sync` and `./setup.ps1`
 in the clone.
 
+### New computer
+
+From a git clone, one script installs the programs (`winget`), runs
+`setup.ps1`, restores your settings from the old computer and sets up the
+taskbar and Explorer menu. It is safe to run again, and `-DryRun` shows what
+it would do:
+
+```powershell
+winget install Git.Git
+git clone https://github.com/dodokpeter/boring-stuff.git C:\Projects\boring-stuff
+cd C:\Projects\boring-stuff
+.\setup\new-computer.ps1 -DryRun -RestoreFrom OLD-PC-NAME
+```
+
+See [INSTALL.md](INSTALL.md#new-computer-in-one-step) for the options.
+
 Upgrading: `uv tool upgrade boring-stuff` (or `git pull` and `uv sync` in
 a clone), then check [CHANGELOG.md](CHANGELOG.md) for anything under
 **Breaking**.
