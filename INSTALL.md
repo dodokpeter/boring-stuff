@@ -132,6 +132,36 @@ config-backup --restore --from OLD-PC-NAME
 `config-backup --list` shows which computers have backups. See
 [cases/README.md](cases/README.md#config-backup).
 
+## New computer in one step
+
+With a git clone, `setup\new-computer.ps1` does steps 1, 2b, 3 and 4 in
+one go. Install Git and clone first (step 2b), then in the repo folder:
+
+```powershell
+.\setup\new-computer.ps1 -DryRun -RestoreFrom OLD-PC-NAME
+```
+
+`-DryRun` only lists the steps. Without it, the script:
+
+1. installs the programs in
+   [setup/winget-packages.json](setup/winget-packages.json) with
+   `winget import` - Git, uv, FFmpeg, Deno, AutoHotkey, Claude Code,
+   Google Drive and calibre. Programs already installed are left as they
+   are. winget asks you to accept the package agreements. Leave a program
+   out by deleting its line, or skip the whole step with `-SkipPrograms`.
+2. runs `setup.ps1` (`uv sync`, `~\.boring-stuff`, the `boring` function).
+3. with `-RestoreFrom OLD-PC-NAME`, restores that computer's settings with
+   `config-backup --restore`. It asks for `cloud.folder` - so Google Drive
+   must be signed in first - and before overwriting anything.
+4. sets up the Windows integration: `-Integrations` takes any of
+   `taskbar`, `explorer-menu`, `hotkeys`, `vocab` and `batch`
+   (`batch-schedule`). The default is `taskbar,explorer-menu`.
+
+Every step can be run again: it skips or refreshes what is already there.
+A failed program or integration is reported at the end and the rest goes
+on; a failed `setup.ps1` or restore stops the script. Signing in to Claude
+Code (`claude`) and Google Drive stays manual.
+
 ## Upgrading
 
 As a tool:

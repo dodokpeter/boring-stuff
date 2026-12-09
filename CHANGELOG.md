@@ -35,6 +35,10 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `setup\new-computer.ps1` and `setup/winget-packages.json`: set up a new
+  computer from a git clone in one re-runnable script - programs
+  (`winget import`), `setup.ps1`, settings (`config-backup --restore`) and
+  the Windows integration, with `-DryRun`. See INSTALL.md (issue #110).
 - `translate` - translate a highlighted English, German or Italian word or
   sentence into Slovak with Claude (base form, article, meanings, example),
   in a window by the mouse pointer; Enter adds the word to today's words,
