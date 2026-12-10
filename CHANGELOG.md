@@ -35,6 +35,11 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- The taskbar Jump List ends with last week's 3 most-used commands, refreshed
+  every Monday by a scheduled task that `boring-setup taskbar` registers,
+  after a busy week only (more than 3 commands and more than 50 runs). **Re-run
+  `boring-setup taskbar`** to get it; `--uninstall` removes the task too
+  (issue #53).
 - `setup\new-computer.ps1` and `setup/winget-packages.json`: set up a new
   computer from a git clone in one re-runnable script - programs
   (`winget import`), `setup.ps1`, settings (`config-backup --restore`) and

@@ -68,6 +68,19 @@ after pulling an update that renames or adds a taskbar-registered command,
 or after moving or reinstalling Boring Stuff). If Boring is already pinned,
 the pinned icon is updated too.
 
+**Last week's favourites (issue #53).** Below a separator, the Jump List
+ends with last week's 3 most-used commands (from `usage.jsonl`, Monday to
+Sunday). A scheduled task, `BoringStuffJumpListRefresh`, set up by
+`boring-setup taskbar`, updates them every Monday at 06:00 - or as soon as
+the PC is on, if it was off. It only changes them after a busy week: more
+than 3 different commands and more than 50 runs. After a quieter week the
+list stays as it is. A command that is among the 3 leaves its usual place
+higher up, so nothing shows twice. Any command can get there; one that
+needs arguments (a file, a URL) opens its console with its usage message.
+The 3 are kept in `%USERPROFILE%\.boring-stuff\jumplist-top.json`, so a
+re-run of the setup keeps them; each Monday run writes a line to
+`jumplist-refresh.log` there.
+
 The items start small `.bat` launchers that setup writes to
 `%USERPROFILE%\.boring-stuff\wrappers`, pointing at the commands of the
 install that ran it (a git clone's `.venv\Scripts`, or the
@@ -77,7 +90,7 @@ To remove it:
 
     boring-setup taskbar --uninstall
 
-Removes the Jump List registration, the shortcut, the launchers and the icon (leaves your
+Removes the Jump List registration, the shortcut, the launchers, the icon and the weekly task (leaves your
 `BoringStuff.yml` config untouched). Right-click the taskbar icon and choose
 "Unpin from taskbar" afterward - Windows doesn't expose an API to do that
 part programmatically.

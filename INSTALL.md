@@ -106,7 +106,7 @@ Each of these is opt-in, and each has `--uninstall`.
 
 | What | Command |
 | :--- | :--- |
-| Taskbar icon with a Jump List (Boring admin, b64d, ...) | `boring-setup taskbar` |
+| Taskbar icon with a Jump List (Boring admin, b64d, ...; every Monday it adds last week's most-used commands) | `boring-setup taskbar` |
 | **Boring** submenu in the Explorer right-click menu | `boring-setup explorer-menu` |
 | Global hotkeys from the `hotkeys` setting (needs AutoHotkey v2) | `boring-setup hotkeys` |
 | Morning vocabulary emails (`vocab-digest`) | `boring-setup vocab` |
