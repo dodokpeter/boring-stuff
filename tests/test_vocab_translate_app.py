@@ -31,13 +31,13 @@ SENTENCE = {
 def open_app():
     windows = []
 
-    def opener(text, result):
+    def opener(text, result, translate=None):
         added, opened = [], []
         for attempt in range(5):
             try:
                 window = TranslateApp(
                     text,
-                    translate=lambda _text: result,
+                    translate=translate or (lambda _text, language=None: result),
                     add=lambda word: added.append(word) or True,
                     open_url=opened.append,
                 )
@@ -92,9 +92,52 @@ def test_another_language_cant_be_added(open_app):
     window, added, _opened = open_app(
         "table", {"language": "other", "kind": "word", "translation": "stôl", "words": []}
     )
-    assert "can't be added" in window.status.cget("text")
+    assert "pick its language" in window.status.cget("text")
+    assert window.language_menu.get() == "Pick the language"
     window.add_current()
     assert added == []
+
+
+def wait_for(window, done):
+    import time
+
+    deadline = time.monotonic() + 5
+    while not done():
+        assert time.monotonic() < deadline, "the window never showed the answer"
+        window.update()
+        time.sleep(0.02)
+
+
+def test_a_corrected_language_translates_again_in_it(open_app):
+    asked = []
+    english = {"language": "en", "kind": "word", "translation": "", "words": [{**TISCH, "language": "en"}]}
+    german = {"language": "de", "kind": "word", "translation": "", "words": [TISCH]}
+
+    def translate(_text, language=None):
+        asked.append(language)
+        return german if language == "de" else english
+
+    window, added, _opened = open_app("Tisch", english, translate)
+    assert window.language_menu.get() == "angličtina"
+
+    window.language_picked("nemčina")
+    assert window.translation.cget("text") == "Translating as nemčina ..."
+    assert window.cards == [] and window.add_button.cget("state") == "disabled"
+    wait_for(window, lambda: window.result is not None)
+
+    assert asked == ["de"]
+    assert window.language_menu.get() == "nemčina"
+    assert len(window.cards) == 1
+    window.add_current()
+    assert added[0]["language"] == "de"
+
+
+def test_picking_the_shown_language_again_does_nothing(open_app):
+    asked = []
+    result = {"language": "de", "kind": "word", "translation": "", "words": [TISCH]}
+    window, _added, _opened = open_app("Tisch", result, lambda _t, language=None: asked.append(language) or result)
+    window.language_picked("nemčina")
+    assert asked == [] and len(window.cards) == 1
 
 
 def test_the_word_card_text():

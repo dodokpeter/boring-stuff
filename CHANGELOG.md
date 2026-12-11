@@ -35,6 +35,12 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `translate`: a **Language** picker in the window. When Claude detects the
+  wrong language, pick the right one and the text is translated again in it;
+  the word is then added under that language. The languages are configurable
+  as `vocab.languages` (default English, German, Italian) - also in Boring
+  admin -> Vocabulary - and `vocab-digest` sends its emails in that order.
+  See issue #132.
 - The taskbar Jump List ends with last week's 3 most-used commands, refreshed
   every Monday by a scheduled task that `boring-setup taskbar` registers,
   after a busy week only (more than 3 commands and more than 50 runs). **Re-run

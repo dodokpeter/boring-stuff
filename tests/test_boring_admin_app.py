@@ -97,3 +97,27 @@ def test_the_commands_section_shows_each_commands_hotkey(app):
 
     assert card.hotkey_tags["clipsave"].cget("text") == "Ctrl+Alt+S"
     assert card.hotkey_tags["yt"].cget("text") == ""
+
+
+def test_vocabulary_languages_are_edited_in_rows(app):
+    app.select("Vocabulary")
+    card = next(c for c in cards(app) if c.entry.key == "vocab.languages")
+    assert [(r[1].get(), r[2].get()) for r in card.language_rows] == [
+        ("en", "angličtina"),
+        ("de", "nemčina"),
+        ("it", "taliančina"),
+    ]
+
+    card.remove_language_row(card.language_rows[0])
+    card.add_language_row("fr", "francúzština")
+    card.languages_changed()
+
+    assert app.model.value("vocab.languages") == {"de": "nemčina", "it": "taliančina", "fr": "francúzština"}
+    assert app.model.error("vocab.languages") is None
+    app.save()
+    assert "fr: francúzština" in app.model.path.read_text(encoding="utf-8")
+
+    card = next(c for c in cards(app) if c.entry.key == "vocab.languages")  # saving rebuilt the cards
+    card.add_language_row("French", "x")
+    card.languages_changed()
+    assert "language code" in app.model.error("vocab.languages")

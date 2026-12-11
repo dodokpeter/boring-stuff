@@ -1,7 +1,7 @@
 #! python3
 # vocab-digest - email the vocabulary picked in translate (issue #125): one
-# email per language (English, German, Italian), through Outlook, to
-# me.vocab-summary-email. A language with no new picks gets no email; with
+# email per language (vocab.languages - English, German, Italian by default),
+# through Outlook, to me.vocab-summary-email. A language with no new picks gets no email; with
 # no new picks at all nothing is sent.
 #
 # vocab-digest          show what is waiting and whether the morning task is set up
@@ -21,7 +21,7 @@ import sys
 from datetime import date, datetime, time
 from pathlib import Path
 
-from cases.vocab.vocabulary import LANGUAGES, mark_sent, read_picks, saved_value, unsent
+from cases.vocab.vocabulary import languages, mark_sent, read_picks, saved_value, unsent
 from core.configuration.user_conf import config_directory
 from core.policy import ensure_allowed, is_allowed
 from core.stats import record_usage
@@ -31,7 +31,7 @@ LAST_RUN_NAME = "vocab-digest-last-run.txt"  # the day the scheduled run last fi
 
 
 def subject(language, today):
-    return f"Slovíčka - {LANGUAGES[language]} - {today.day}. {today.month}. {today.year}"
+    return f"Slovíčka - {languages().get(language, language)} - {today.day}. {today.month}. {today.year}"
 
 
 def headword(pick):
@@ -146,7 +146,7 @@ def send_digest(today=None, send=send_with_outlook, log=print):
         log("No me.vocab-summary-email set - saving the files only.")
 
     failed = False
-    for language in LANGUAGES:
+    for language in languages():
         picks = [pick for pick in waiting if pick["language"] == language]
         if not picks:
             continue
@@ -169,9 +169,10 @@ def send_digest(today=None, send=send_with_outlook, log=print):
 def status():
     waiting = unsent(read_picks())
     if waiting:
+        names = languages()
         counts = ", ".join(
-            f"{LANGUAGES[language]} {sum(pick['language'] == language for pick in waiting)}"
-            for language in LANGUAGES
+            f"{names[language]} {sum(pick['language'] == language for pick in waiting)}"
+            for language in names
             if any(pick["language"] == language for pick in waiting)
         )
         print(f"Waiting to be sent: {counts}.")

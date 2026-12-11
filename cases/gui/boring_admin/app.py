@@ -104,6 +104,9 @@ class Card(ctk.CTkFrame):
         if kind == registry.HOTKEYS:
             self.build_hotkeys()
             return
+        if kind == registry.LANGUAGES:
+            self.build_languages()
+            return
         if kind == registry.CHOICE_OR_TEXT:
             self.field = ctk.CTkComboBox(self.control, values=list(self.entry.setting.choices), command=self.typed)
             self.field.set(self.value_text())
@@ -224,6 +227,50 @@ class Card(ctk.CTkFrame):
             self.model.set_value(self.entry.key, value)
         else:
             self.model.reset(self.entry.key)  # no hotkeys is the default
+        self.changed()
+
+    def build_languages(self):
+        """One row per language: its code and its Slovak name (issue #132)."""
+        self.language_rows = []
+        self.languages_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
+        self.languages_frame.pack(fill="x")
+        for code, name in (self.model.value(self.entry.key) or {}).items():
+            self.add_language_row(code, name)
+        ctk.CTkButton(self.control, text="+ Language", width=90, command=lambda: self.add_language_row("", "")).pack(
+            anchor="w", pady=(6, 0)
+        )
+
+    def add_language_row(self, code, name):
+        row = ctk.CTkFrame(self.languages_frame, fg_color="transparent")
+        row.pack(fill="x", pady=2)
+        code_entry = ctk.CTkEntry(row, width=60, placeholder_text="fr")
+        if code:
+            code_entry.insert(0, code)
+        code_entry.pack(side="left")
+        name_entry = ctk.CTkEntry(row, width=160, placeholder_text="francúzština")
+        if name:
+            name_entry.insert(0, name)
+        name_entry.pack(side="left", padx=(6, 0))
+        record = (row, code_entry, name_entry)
+        ctk.CTkButton(row, text="Remove", width=70, command=lambda: self.remove_language_row(record)).pack(
+            side="left", padx=(6, 0)
+        )
+        for widget in (code_entry, name_entry):
+            widget.bind("<KeyRelease>", lambda _e: self.languages_changed())
+        self.language_rows.append(record)
+
+    def remove_language_row(self, record):
+        record[0].destroy()
+        self.language_rows.remove(record)
+        self.languages_changed()
+
+    def languages_changed(self):
+        value = {}
+        for _row, code_entry, name_entry in self.language_rows:
+            code, name = code_entry.get().strip(), name_entry.get().strip()
+            if code or name:
+                value[code] = name
+        self.model.set_value(self.entry.key, value)  # an empty list is shown as an error
         self.changed()
 
     def command_switched(self, name):
