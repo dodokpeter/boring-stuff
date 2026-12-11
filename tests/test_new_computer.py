@@ -30,7 +30,7 @@ def test_winget_list_is_a_winget_export():
 
 def test_integrations_match_boring_setup_targets():
     text = SCRIPT.read_text(encoding="utf-8")
-    line = next(line for line in text.splitlines() if "ValidateSet" in line)
+    line = next(line for line in text.splitlines() if line.startswith("$known = @("))
     names = {name.strip().strip('"') for name in line.split("(", 1)[1].rsplit(")", 1)[0].split(",")}
     assert names == set(TARGETS) | {"batch"}
 
@@ -67,7 +67,8 @@ def run_script(fake_repo, *args, fail_on=""):
     repo, bin_dir, log = fake_repo
     env = {**os.environ, "FAIL_ON": fail_on or "-none-"}
     env["PATH"] = f"{bin_dir};{env['PATH']}"
-    command = f"& '{repo / 'setup' / 'new-computer.ps1'}' -SkipPrograms {' '.join(args)}; exit $LASTEXITCODE"
+    script = str(repo / "setup" / "new-computer.ps1").replace("'", "''")  # a ' in the user's folder
+    command = f"& '{script}' -SkipPrograms {' '.join(args)}; exit $LASTEXITCODE"
     result = subprocess.run(
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", command],
         capture_output=True,
@@ -112,4 +113,39 @@ def test_a_failed_integration_goes_on_but_fails_the_run(fake_repo):
 def test_a_failed_restore_stops(fake_repo):
     result, calls = run_script(fake_repo, "-RestoreFrom", "OLD-PC", fail_on="--restore")
     assert result.returncode == 1
-    assert not any("boring-setup" in call for call in calls)
+    assert [call.strip() for call in calls] == ["setup.ps1", "uv run config-backup --restore --from OLD-PC"]
+
+
+@windows_only
+def test_integrations_as_one_comma_string_through_file(fake_repo):
+    # How the documented powershell -File command passes them.
+    repo, bin_dir, log = fake_repo
+    env = {**os.environ, "FAIL_ON": "-none-", "PATH": f"{bin_dir};{os.environ['PATH']}"}
+    result = subprocess.run(
+        [
+            "powershell",
+            "-NoProfile",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(repo / "setup" / "new-computer.ps1"),
+            "-SkipPrograms",
+            "-Integrations",
+            "taskbar,vocab",
+        ],
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=120,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    calls = [call.strip() for call in log.read_text().splitlines()]
+    assert calls == ["setup.ps1", "uv run boring-setup taskbar", "uv run boring-setup vocab"]
+
+
+@windows_only
+def test_an_unknown_integration_stops_before_anything_runs(fake_repo):
+    result, calls = run_script(fake_repo, "-Integrations", "taskbar,nonsense")
+    assert result.returncode == 2
+    assert "Unknown -Integrations: nonsense" in result.stdout
+    assert calls == []

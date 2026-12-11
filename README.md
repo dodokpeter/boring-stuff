@@ -36,8 +36,11 @@ it would do:
 winget install Git.Git
 git clone https://github.com/dodokpeter/boring-stuff.git C:\Projects\boring-stuff
 cd C:\Projects\boring-stuff
-.\setup\new-computer.ps1 -DryRun -RestoreFrom OLD-PC-NAME
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup\new-computer.ps1 -DryRun -RestoreFrom OLD-PC-NAME
 ```
+
+Windows doesn't run scripts until you allow them; `-ExecutionPolicy Bypass`
+allows them for this one run only.
 
 See [INSTALL.md](INSTALL.md#new-computer-in-one-step) for the options.
 

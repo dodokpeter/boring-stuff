@@ -138,8 +138,13 @@ With a git clone, `setup\new-computer.ps1` does steps 1, 2b, 3 and 4 in
 one go. Install Git and clone first (step 2b), then in the repo folder:
 
 ```powershell
-.\setup\new-computer.ps1 -DryRun -RestoreFrom OLD-PC-NAME
+powershell -NoProfile -ExecutionPolicy Bypass -File .\setup\new-computer.ps1 -DryRun -RestoreFrom OLD-PC-NAME
 ```
+
+A new Windows computer doesn't run PowerShell scripts until you allow
+them. `-ExecutionPolicy Bypass` allows this one run and changes nothing
+for good (to allow your own scripts from now on instead:
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`).
 
 `-DryRun` only lists the steps. Without it, the script:
 
