@@ -8,6 +8,10 @@
 #   .\setup\new-computer.ps1 -Integrations taskbar,explorer-menu,hotkeys,vocab,batch
 #   .\setup\new-computer.ps1 -SkipPrograms             without winget
 #
+# Windows blocks scripts until you allow them, so on a new computer start it
+# with the policy lifted for this one run (nothing is changed for good):
+#   powershell -NoProfile -ExecutionPolicy Bypass -File .\setup\new-computer.ps1 -DryRun
+#
 # Steps, in order:
 #   1. winget import setup\winget-packages.json - the programs the commands
 #      use. Installed ones are left alone (--no-upgrade). winget asks you
@@ -24,9 +28,17 @@ param(
     [switch]$DryRun,
     [switch]$SkipPrograms,
     [string]$RestoreFrom = "",
-    [ValidateSet("taskbar", "explorer-menu", "hotkeys", "vocab", "batch")]
     [string[]]$Integrations = @("taskbar", "explorer-menu")
 )
+
+# A comma list arrives as one string through powershell -File: split it here.
+$known = @("taskbar", "explorer-menu", "hotkeys", "vocab", "batch")
+$Integrations = @($Integrations | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$unknown = @($Integrations | Where-Object { $known -notcontains $_ })
+if ($unknown.Count -gt 0) {
+    Write-Host "Unknown -Integrations: $($unknown -join ', '). Use any of: $($known -join ', ')." -ForegroundColor Red
+    exit 2
+}
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
