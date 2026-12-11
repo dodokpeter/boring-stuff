@@ -312,17 +312,25 @@ def test_the_task_starts_when_available_and_runs_the_digest():
     assert "digest.py&quot;" not in xml and 'digest.py" --run' in xml
 
 
+def test_the_task_also_starts_on_logon_and_unlock():
+    xml = schedule.task_xml("07:30:00", today=TODAY.date())
+    assert "<LogonTrigger>" in xml
+    assert "<StateChange>SessionUnlock</StateChange>" in xml
+
+
 class Schtasks:
-    def __init__(self, time_of_day=None):
+    def __init__(self, time_of_day=None, outdated=False):
         self.calls = []
         self.time = time_of_day
+        self.outdated = outdated
 
     def __call__(self, *args):
         self.calls.append(args)
         if args[0] == "/Query":
             if self.time is None:
                 return Result(1, "")
-            return Result(0, f"<Task><StartBoundary>2026-12-08T{self.time}</StartBoundary></Task>")
+            unlock = "" if self.outdated else "<StateChange>SessionUnlock</StateChange>"
+            return Result(0, f"<Task><StartBoundary>2026-12-08T{self.time}</StartBoundary>{unlock}</Task>")
         if args[0] == "/Create":
             self.time = "set"
         return Result(0, "")
@@ -371,3 +379,69 @@ def test_uninstall(monkeypatch, capsys):
     monkeypatch.setattr(schedule, "schtasks", Schtasks(None))
     schedule.main(["--uninstall"])
     assert "nothing to remove" in capsys.readouterr().out
+
+
+def test_a_task_without_the_unlock_trigger_is_updated(monkeypatch):
+    config('vocab:\n  digestTime: "07:00:00"\n')
+    monkeypatch.setattr(schedule, "schtasks", Schtasks("07:00:00", outdated=True))
+    updated = []
+    monkeypatch.setattr(schedule, "register", updated.append)
+
+    schedule.sync_time(log=lambda _m: None)
+
+    assert updated == ["07:00:00"]
+
+
+# --- once a day, also after a sleepy morning ------------------------------------------
+
+
+@pytest.fixture
+def no_task(monkeypatch):
+    monkeypatch.setattr(schedule, "schtasks", Schtasks(None))
+
+
+def test_the_run_waits_for_the_digest_time(no_task):
+    config('me:\n  vocab-summary-email: me@example.com\nvocab:\n  digestTime: "07:00:00"\n')
+    vocabulary.add_pick(word(), now=TODAY)
+    sent = []
+
+    assert digest.scheduled_run(TODAY.replace(hour=6, minute=59), send=fake_send(sent), log=lambda _m: None) == 0
+    assert sent == []
+
+    assert digest.scheduled_run(TODAY.replace(hour=10, minute=30), send=fake_send(sent), log=lambda _m: None) == 0
+    assert len(sent) == 1
+    assert digest.last_run() == TODAY.date()
+
+
+def test_only_the_first_run_of_the_day_sends(no_task):
+    config("me:\n  vocab-summary-email: me@example.com\n")
+    vocabulary.add_pick(word(), now=TODAY)
+    sent = []
+    digest.scheduled_run(TODAY, send=fake_send(sent), log=lambda _m: None)
+    vocabulary.add_pick(word(base="Stuhl", word="Stuhl"), now=TODAY)
+
+    digest.scheduled_run(TODAY.replace(hour=12), send=fake_send(sent), log=lambda _m: None)  # unlock at noon
+
+    assert len(sent) == 1
+    digest.scheduled_run(TODAY.replace(day=9), send=fake_send(sent), log=lambda _m: None)  # the next morning
+    assert len(sent) == 2
+
+
+def test_a_failed_run_is_tried_again_on_the_next_unlock(no_task):
+    config("me:\n  vocab-summary-email: me@example.com\n")
+    vocabulary.add_pick(word(), now=TODAY)
+
+    def broken(*_args):
+        raise RuntimeError("Outlook is not answering")
+
+    assert digest.scheduled_run(TODAY, send=broken, log=lambda _m: None) == 1
+    assert digest.last_run() is None
+    sent = []
+    assert digest.scheduled_run(TODAY.replace(hour=9), send=fake_send(sent), log=lambda _m: None) == 0
+    assert len(sent) == 1
+
+
+def test_a_day_with_nothing_to_send_is_finished_too(no_task):
+    digest.scheduled_run(TODAY, send=fake_send([]), log=lambda _m: None)
+
+    assert digest.last_run() == TODAY.date()

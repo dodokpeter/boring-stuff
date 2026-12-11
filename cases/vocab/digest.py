@@ -8,14 +8,17 @@
 # vocab-digest --now    send it now
 #
 # Each morning Windows Task Scheduler runs it (set up by boring-setup vocab,
-# see schedule.py). Sent picks are marked sent; a pick whose email failed
-# waits for the next run. Optionally each email is also saved as a .md file
+# see schedule.py), and again on every logon and unlock: those runs do
+# nothing before vocab.digestTime or once today's run has finished, so the
+# words go out once a day even when the PC slept through the morning. Sent
+# picks are marked sent; a pick whose email failed waits for the next run,
+# and the day's run counts as finished only when nothing failed. Optionally each email is also saved as a .md file
 # in vocab.folder.
 
 import argparse
 import html
 import sys
-from datetime import datetime
+from datetime import date, datetime, time
 from pathlib import Path
 
 from cases.vocab.vocabulary import LANGUAGES, mark_sent, read_picks, saved_value, unsent
@@ -24,6 +27,7 @@ from core.policy import ensure_allowed, is_allowed
 from core.stats import record_usage
 
 LOG_NAME = "vocab-digest.log"
+LAST_RUN_NAME = "vocab-digest-last-run.txt"  # the day the scheduled run last finished
 
 
 def subject(language, today):
@@ -181,6 +185,46 @@ def status():
         print(schedule.describe())
 
 
+def last_run_path():
+    return config_directory() / LAST_RUN_NAME
+
+
+def last_run():
+    """The day the scheduled run last finished, or None."""
+    try:
+        return date.fromisoformat(last_run_path().read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def due(now):
+    """Whether the scheduled run should send now: not before
+    vocab.digestTime, and only once a day."""
+    try:
+        start = time.fromisoformat(saved_value("vocab.digestTime"))
+    except (TypeError, ValueError):
+        start = time(0)
+    return now.time() >= start and last_run() != now.date()
+
+
+def scheduled_run(now=None, send=send_with_outlook, log=None):
+    """What the task runs. Returns the exit code."""
+    from cases.vocab import schedule
+
+    now = now or datetime.now()
+    log = log or log_to_file
+    if not due(now):
+        return 0  # too early, or today's run is done - logon and unlock runs end here
+    record_usage("vocab-digest")
+    schedule.sync_time(log=log)
+    code = send_digest(now, send=send, log=log)
+    if code == 0:
+        path = last_run_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(now.date().isoformat() + "\n", encoding="utf-8")
+    return code
+
+
 def log_to_file(message):
     """The scheduled run has no console: its messages go to a log file."""
     path = config_directory() / LOG_NAME
@@ -199,11 +243,7 @@ def main(argv=None):
     if args.run:  # no console here - nothing may prompt or print
         if not is_allowed("vocab-digest"):
             sys.exit(1)
-        record_usage("vocab-digest")
-        from cases.vocab import schedule
-
-        schedule.sync_time(log=log_to_file)
-        sys.exit(send_digest(log=log_to_file))
+        sys.exit(scheduled_run())
 
     ensure_allowed("vocab-digest")
     record_usage("vocab-digest")

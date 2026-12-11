@@ -652,9 +652,13 @@ Each morning, once set up:
     boring-setup vocab               (--uninstall removes it)
 
 It registers the Windows scheduled task `BoringStuffVocabDigest`, which runs
-daily at `vocab.digestTime`, while you're logged on. A run missed while the
-PC was off or asleep happens as soon as it's on again. A changed time is
-picked up by the next run. The words of an email that failed wait for the
+daily at `vocab.digestTime`, while you're logged on. It also starts when
+you log on or unlock the PC, so a morning the PC was off or asleep (a laptop
+in standby can wake for a moment, start the task and fall asleep again) is
+caught up as soon as you're back. It sends once a day, and never before
+`vocab.digestTime`; a day whose run failed is tried again on the next unlock.
+A changed time is picked up by the next run, and a task set up before the
+logon and unlock triggers is updated by it too. The words of an email that failed wait for the
 next run. Messages of the morning run go to
 `~/.boring-stuff/vocab-digest.log`. If Outlook isn't running, it's started
 without a window and the mail is sent before it closes.
