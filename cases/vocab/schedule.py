@@ -4,11 +4,16 @@
 # boring-setup vocab              register (or refresh) the task
 # boring-setup vocab --uninstall  remove it
 #
-# Unlike batch-schedule, a run missed while the PC was off or asleep happens
-# as soon as it is on again ("start when available") - the words still
-# arrive that morning. That needs the task's XML; schtasks' own options
-# can't set it. It runs only while the user is logged on (no password is
-# stored) and starts pythonw, so no console window flashes.
+# Unlike batch-schedule, a run missed while the PC was off or asleep still
+# happens that day: "start when available" catches up after the PC is on,
+# and the task also starts when you log on or unlock the PC. A laptop in
+# modern standby may wake for a moment, start the task and fall asleep
+# again, suspending it - Windows then stops it and doesn't try again that
+# day; the next unlock does. vocab-digest itself makes sure only one run a
+# day sends, and none before vocab.digestTime (digest.py). That needs the
+# task's XML; schtasks' own options can't set it. It runs only while the
+# user is logged on (no password is stored) and starts pythonw, so no
+# console window flashes.
 
 import argparse
 import getpass
@@ -44,6 +49,17 @@ def task_xml(time_of_day, today=None):
       <Enabled>true</Enabled>
       <ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay>
     </CalendarTrigger>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>{escape(user)}</UserId>
+      <Delay>PT1M</Delay>
+    </LogonTrigger>
+    <SessionStateChangeTrigger>
+      <Enabled>true</Enabled>
+      <StateChange>SessionUnlock</StateChange>
+      <UserId>{escape(user)}</UserId>
+      <Delay>PT1M</Delay>
+    </SessionStateChangeTrigger>
   </Triggers>
   <Principals>
     <Principal id="Author">
@@ -92,24 +108,35 @@ def register(time_of_day):
 
 def registered_time():
     """The task's daily time (HH:MM:SS), or None if there is no task."""
-    result = schtasks("/Query", "/TN", TASK_NAME, "/XML")
-    if result.returncode != 0:
+    xml = registered_xml()
+    if xml is None:
         return None
-    match = re.search(r"<StartBoundary>[^<]*T(\d\d:\d\d:\d\d)", result.stdout)
+    match = re.search(r"<StartBoundary>[^<]*T(\d\d:\d\d:\d\d)", xml)
     return match.group(1) if match else ""
+
+
+def registered_xml():
+    """The registered task's XML, or None if there is no task."""
+    result = schtasks("/Query", "/TN", TASK_NAME, "/XML")
+    return result.stdout if result.returncode == 0 else None
 
 
 def sync_time(log=print):
     """Called by the morning run: a vocab.digestTime changed since setup is
-    applied to the task."""
+    applied to the task, and a task set up before the logon and unlock
+    triggers existed gets them."""
     wanted = saved_value("vocab.digestTime")
+    xml = registered_xml()
+    if xml is None:
+        return
     current = registered_time()
-    if current is not None and current != wanted:
+    outdated = "SessionUnlock" not in xml
+    if current != wanted or outdated:
         try:
             register(wanted)
-            log(f"Moved the morning task to {wanted}.")
+            log(f"Updated the morning task ({wanted}, also on logon and unlock).")
         except RuntimeError as error:
-            log(f"Couldn't move the morning task to {wanted}: {error}")
+            log(f"Couldn't update the morning task: {error}")
 
 
 def describe():
@@ -123,7 +150,7 @@ def install():
     time_of_day = saved_value("vocab.digestTime")
     register(time_of_day)
     print(f"Registered '{TASK_NAME}': vocab-digest emails the picked words daily at {time_of_day[:5]}.")
-    print("A run missed while the PC is off happens when it's on again.")
+    print("A run missed while the PC is off or asleep happens when you log on or unlock it - once a day.")
     if not (saved_value("me.vocab-summary-email") or "").strip():
         print("Set me.vocab-summary-email (BoringStuff.yml or Boring admin) - without it no email is sent.")
 

@@ -284,6 +284,12 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `vocab-digest`: no email came on a morning the laptop slept through -
+  it woke for a moment, the task started and was suspended with it, and
+  Windows stopped it without trying again that day. The task now also
+  starts on logon and on unlock; the digest still goes out once a day and
+  not before `vocab.digestTime`. An existing task gets the new triggers on
+  its next run, or re-run `boring-setup vocab`.
 - `summarizator`: an English book was summarized in Slovak. With the
   default `summarizator.language: document`, a short first call now detects
   the document's language and requests it explicitly. See issue #87.
