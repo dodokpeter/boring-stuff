@@ -5,6 +5,8 @@
 #   - registers a Jump List (right-click menu) with Boring admin, Text
 #     actions (issue #123) and the b64d/b64e/background/json-pretty/json-pretty -m/email-extract tasks,
 #     each with its command's global hotkey if it has one (issue #112)
+#   - below a separator, last week's 3 most-used commands, refreshed every
+#     Monday by a scheduled task it registers (weekly_top.py, issue #53)
 #
 # The .bat launchers it starts are written to ~/.boring-stuff/wrappers/ and
 # point at the commands of the Python that runs this setup (core/wrappers.py,
@@ -15,13 +17,14 @@
 # Safe to re-run any time to refresh the icon, the launchers or the Jump
 # List tasks - and needed again after moving or reinstalling Boring Stuff.
 #
-# Run with --uninstall to remove the shortcut, icon, launchers and Jump List
-# again.
+# Run with --uninstall to remove the shortcut, icon, launchers, Jump List
+# and the weekly task again.
 
 import argparse
 import os
 import shutil
 import sys
+from importlib.metadata import entry_points
 from pathlib import Path
 
 import pythoncom
@@ -30,9 +33,18 @@ import win32com.propsys.pscon as pscon
 import win32com.shell.shell as shell
 import win32com.shell.shellcon as shellcon
 
+from cases.devs.taskbar import weekly_top
 from core.hotkey_labels import active_hotkeys, hotkey_label, in_parentheses
 from core.icon import generate_icon as _generate_icon
-from core.wrappers import Wrapper, command_path, missing_commands, remove_wrappers, wrapper_path, write_wrappers
+from core.wrappers import (
+    Wrapper,
+    command_path,
+    missing_commands,
+    remove_wrappers,
+    wrapper_path,
+    wrappers_folder,
+    write_wrappers,
+)
 
 APP_ID = "BoringStuff.Launcher"
 DATA_DIR = Path.home() / ".boring-stuff"
@@ -74,6 +86,8 @@ TASKS = [
     ("Minify JSON", "run_json_minify.bat", "json-pretty -m"),
     ("Extract email content", "run_email_extract.bat", "email-extract"),
 ]
+
+TOP_WRAPPER_PREFIX = "top_"  # launchers for the weekly top commands (issue #53)
 
 
 def needed_commands():
@@ -154,21 +168,72 @@ def make_task_collection(entries):
     collection = pythoncom.CoCreateInstance(
         shell.CLSID_EnumerableObjectCollection, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IObjectCollection
     )
-    for title, target, description in entries:
+    for entry in entries:
+        if entry is None:
+            collection.AddObject(make_separator())
+            continue
+        title, target, description = entry
         task_link = make_link(target, description=description)
         set_title(task_link, title)
         collection.AddObject(task_link)
     return collection.QueryInterface(shell.IID_IObjectArray)
 
 
-def register_jump_list():
+def make_separator():
+    link = pythoncom.CoCreateInstance(
+        shell.CLSID_ShellLink, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_IShellLinkW
+    )
+    store = link.QueryInterface(propsys.IID_IPropertyStore)
+    store.SetValue(pscon.PKEY_AppUserModel_IsDestListSeparator, propsys.PROPVARIANTType(True))
+    store.Commit()
+    return link
+
+
+def gui_commands():
+    """The windowed apps ([project.gui-scripts]): started from their .exe."""
+    return {entry.name for entry in entry_points(group="gui_scripts") if entry.value.startswith("cases.")}
+
+
+def top_target(command, gui):
+    if command in gui:
+        return f"{command}.exe"
+    return f"{TOP_WRAPPER_PREFIX}{command}.bat"
+
+
+def jump_list_entries(hotkeys, top, gui):
+    """(title, target, tooltip) of every task, None for the separator: the
+    fixed tasks, without the ones that are among `top`, then `top` - each
+    command shows up once (issue #53)."""
+    titles = {tip: title for title, _target, tip in TASKS}
+    entries = [(task_title(title, tip, hotkeys), target, tip) for title, target, tip in TASKS if tip not in top]
+    if top:
+        entries.append(None)
+        for command in top:
+            title = task_title(titles.get(command, command), command, hotkeys)
+            entries.append((title, top_target(command, gui), command))
+    return entries
+
+
+def write_top_wrappers(top, gui):
+    """Launchers for the top commands that run in a console - the old
+    ones go."""
+    for old in wrappers_folder().glob(f"{TOP_WRAPPER_PREFIX}*.bat"):
+        old.unlink(missing_ok=True)
+    write_wrappers([Wrapper(top_target(command, gui), command) for command in top if command not in gui])
+
+
+def register_jump_list(top=None):
+    """Register the Jump List; `top` defaults to the saved weekly top
+    commands."""
+    top = weekly_top.saved_top() if top is None else top
+    gui = gui_commands()
+    write_top_wrappers(top, gui)
     dest_list = pythoncom.CoCreateInstance(
         shell.CLSID_DestinationList, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_ICustomDestinationList
     )
     dest_list.SetAppID(APP_ID)
     dest_list.BeginList()
-    hotkeys = active_hotkeys()
-    entries = [(task_title(title, tip, hotkeys), target, tip) for title, target, tip in TASKS]
+    entries = jump_list_entries(active_hotkeys(), top, gui)
     dest_list.AddUserTasks(make_task_collection(entries))
     dest_list.CommitList()
 
@@ -187,9 +252,12 @@ def uninstall():
 
     for path in (SHORTCUT_PATH, ICON_PATH):
         path.unlink(missing_ok=True)
+    write_top_wrappers([], set())
     remove_wrappers(WRAPPERS)
+    weekly_top.remove_task()
+    weekly_top.remove_state()
 
-    print("Removed the Jump List registration, shortcut, launchers and icon.")
+    print("Removed the Jump List registration, shortcut, launchers, icon and the weekly task.")
     print("If it's still pinned, right-click it in the taskbar and choose 'Unpin from taskbar' to finish removing it.")
 
 
@@ -215,6 +283,11 @@ def main(argv=None):
     write_wrappers(WRAPPERS)
     create_main_shortcut()
     register_jump_list()
+    try:
+        weekly_top.install_task()
+        weekly = "Every Monday the last items of the Jump List become last week's 3 most-used commands."
+    except RuntimeError as error:
+        weekly = f"Couldn't register the weekly Jump List task: {error}"
 
     print(f"Shortcut created: {SHORTCUT_PATH}")
     if refresh_pinned_shortcut():
@@ -225,6 +298,7 @@ def main(argv=None):
         "Left-click on the pinned icon runs clipsave; right-click shows the "
         "Boring admin/Text actions/b64d/b64e/background/json-pretty/email-extract menu."
     )
+    print(weekly)
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from cases.devs.taskbar import setup_taskbar_icon
+from cases.devs.taskbar import setup_taskbar_icon, weekly_top
 from core.wrappers import command_path, wrapper_path
 
 
@@ -20,6 +20,11 @@ def isolated_paths(tmp_path, monkeypatch):
     # Never touch the real "BoringStuff.Launcher" app id - that's the one
     # registered against the user's actual pinned taskbar icon.
     monkeypatch.setattr(setup_taskbar_icon, "APP_ID", "BoringStuff.Test")
+    # ...nor the real weekly scheduled task (issue #53).
+    tasks = []
+    monkeypatch.setattr(weekly_top, "install_task", lambda: tasks.append("install"))
+    monkeypatch.setattr(weekly_top, "remove_task", lambda: tasks.append("remove"))
+    monkeypatch.setattr(weekly_top, "task_registered", lambda: False)
     return data_dir
 
 
@@ -173,8 +178,12 @@ def test_needed_commands_cover_the_launchers_and_boring_admin():
 
 def test_main_writes_the_launchers_and_uninstall_removes_them(monkeypatch):
     monkeypatch.setattr(setup_taskbar_icon, "register_jump_list", lambda: None)
+    tasks = []
+    monkeypatch.setattr(weekly_top, "install_task", lambda: tasks.append("install"))
+    monkeypatch.setattr(weekly_top, "remove_task", lambda: tasks.append("remove"))
 
     setup_taskbar_icon.main([])
+    assert tasks == ["install"]
 
     text = wrapper_path("run_json_minify.bat").read_text(encoding="oem")
     assert f'"{command_path("json-pretty")}" -m' in text
@@ -183,6 +192,7 @@ def test_main_writes_the_launchers_and_uninstall_removes_them(monkeypatch):
     setup_taskbar_icon.uninstall()
 
     assert not wrapper_path("run_json_minify.bat").exists()
+    assert tasks == ["install", "remove"]
 
 
 def test_setup_stops_when_a_command_is_not_installed(monkeypatch, capsys):
@@ -256,6 +266,94 @@ def test_the_jump_list_gets_the_titles_with_hotkeys(monkeypatch, isolated_paths)
 
     setup_taskbar_icon.register_jump_list()
 
-    titles = [title for title, _target, _tip in entries]
+    titles = [entry[0] for entry in entries if entry]
     assert "Decode base64 (b64d, Ctrl+Alt+D)" in titles
     assert "Encode base64 (b64e)" in titles
+
+
+# --- last week's top commands at the bottom (issue #53) ---
+
+GUI = {"boring-admin", "text-actions", "translate"}
+
+
+def test_the_top_commands_come_last_after_a_separator():
+    entries = setup_taskbar_icon.jump_list_entries({}, ["makezip", "translate", "b64d"], GUI)
+
+    assert entries[-4] is None
+    assert entries[-3:] == [
+        ("makezip", "top_makezip.bat", "makezip"),
+        ("translate", "translate.exe", "translate"),
+        ("Decode base64 (b64d)", "top_b64d.bat", "b64d"),
+    ]
+
+
+def test_a_top_command_is_not_also_in_its_fixed_place():
+    entries = setup_taskbar_icon.jump_list_entries({}, ["b64d", "json-pretty", "boring-admin"], GUI)
+
+    tips = [entry[2] for entry in entries if entry]
+    assert tips.count("b64d") == tips.count("json-pretty") == tips.count("boring-admin") == 1
+    assert "json-pretty -m" in tips  # the variant stays
+    assert tips[-3:] == ["b64d", "json-pretty", "boring-admin"]
+
+
+def test_no_top_commands_no_separator():
+    entries = setup_taskbar_icon.jump_list_entries({}, [], GUI)
+
+    assert None not in entries
+    assert len(entries) == len(setup_taskbar_icon.TASKS)
+
+
+def test_a_top_command_shows_its_hotkey():
+    entries = setup_taskbar_icon.jump_list_entries({"makezip": "^!z"}, ["makezip"], GUI)
+
+    assert entries[-1][0] == "makezip (Ctrl+Alt+Z)"
+
+
+def test_the_top_console_commands_get_launchers_and_the_old_ones_go():
+    setup_taskbar_icon.write_top_wrappers(["makezip", "translate"], GUI)
+    assert wrapper_path("top_makezip.bat").is_file()
+    assert not wrapper_path("top_translate.bat").exists()  # started from its .exe
+
+    setup_taskbar_icon.write_top_wrappers(["stats"], GUI)
+    assert wrapper_path("top_stats.bat").is_file()
+    assert not wrapper_path("top_makezip.bat").exists()
+
+
+def test_the_windowed_apps_are_known():
+    assert {"boring-admin", "text-actions", "translate"} <= setup_taskbar_icon.gui_commands()
+
+
+def test_register_jump_list_with_top_commands_and_a_separator():
+    # Smoke test of the real COM calls, under the test app id.
+    setup_taskbar_icon.generate_icon()
+    setup_taskbar_icon.create_main_shortcut()
+
+    setup_taskbar_icon.register_jump_list(["makezip", "translate", "b64d"])
+
+    assert wrapper_path("top_makezip.bat").is_file()
+
+
+def test_register_jump_list_keeps_the_saved_top(monkeypatch):
+    weekly_top.save_top(weekly_top.last_week(weekly_top.date.today())[0], ["stats"])
+    entries = []
+    monkeypatch.setattr(setup_taskbar_icon, "make_task_collection", lambda given: entries.extend(given))
+    monkeypatch.setattr(setup_taskbar_icon.pythoncom, "CoCreateInstance", lambda *a: FakeList())
+
+    setup_taskbar_icon.register_jump_list()
+
+    assert entries[-1] == ("stats", "top_stats.bat", "stats")
+
+
+def test_uninstall_removes_the_top_launchers_and_the_saved_top():
+    weekly_top.save_top(weekly_top.date.today(), ["stats"])
+    setup_taskbar_icon.write_top_wrappers(["stats"], GUI)
+
+    setup_taskbar_icon.uninstall()
+
+    assert not wrapper_path("top_stats.bat").exists()
+    assert weekly_top.saved_top() == []
+
+
+class FakeList:
+    def __getattr__(self, name):
+        return lambda *args: None
