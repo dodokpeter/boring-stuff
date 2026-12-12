@@ -134,11 +134,18 @@ class Card(ctk.CTkFrame):
             self.preview = ctk.CTkLabel(self.control, text="", text_color=MUTED, width=230, anchor="w")
             self.preview.pack(side="left", padx=(10, 0))
 
+    def stored_mapping(self):
+        """The value as a mapping for a row editor - {} for anything else
+        (e.g. a list written in the YAML file): the card shows the check's
+        error, and editing a row replaces the value."""
+        value = self.model.value(self.entry.key)
+        return value if isinstance(value, dict) else {}
+
     def build_url_groups(self):
         self.groups = []
         self.groups_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
         self.groups_frame.pack(fill="x")
-        for name, urls in (self.model.value(self.entry.key) or {}).items():
+        for name, urls in self.stored_mapping().items():
             self.add_group_row(name, urls)
         ctk.CTkButton(self.control, text="+ Group", width=90, command=lambda: self.add_group_row("", [])).pack(
             anchor="w", pady=(6, 0)
@@ -176,7 +183,7 @@ class Card(ctk.CTkFrame):
         self.hotkey_rows = []
         self.hotkeys_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
         self.hotkeys_frame.pack(fill="x")
-        for command, hotkey in (self.model.value(self.entry.key) or {}).items():
+        for command, hotkey in self.stored_mapping().items():
             self.add_hotkey_row(command, hotkey)
         ctk.CTkButton(self.control, text="+ Hotkey", width=90, command=lambda: self.add_hotkey_row("", "")).pack(
             anchor="w", pady=(6, 0)
@@ -234,7 +241,7 @@ class Card(ctk.CTkFrame):
         self.language_rows = []
         self.languages_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
         self.languages_frame.pack(fill="x")
-        for code, name in (self.model.value(self.entry.key) or {}).items():
+        for code, name in self.stored_mapping().items():
             self.add_language_row(code, name)
         ctk.CTkButton(self.control, text="+ Language", width=90, command=lambda: self.add_language_row("", "")).pack(
             anchor="w", pady=(6, 0)
