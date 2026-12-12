@@ -22,6 +22,7 @@ DATE_FORMAT = "date_format"
 URL_GROUPS = "url_groups"
 COMMANDS = "commands"
 HOTKEYS = "hotkeys"
+LANGUAGES = "languages"
 
 
 # --- checks: each raises ValueError with a message for the user ----------------
@@ -124,6 +125,21 @@ def check_word_url(value):
     check_url(value)
     if "{word}" not in value:
         raise ValueError(f"'{value}' has no {{word}} - put it where the word goes in the URL.")
+
+
+DEFAULT_LANGUAGES = {"en": "angličtina", "de": "nemčina", "it": "taliančina"}
+LANGUAGE_CODE = re.compile(r"^[a-z]{2,3}$")
+
+
+def check_languages(value):
+    """Language code -> its Slovak name, at least one (issue #132)."""
+    if not isinstance(value, dict) or not value:
+        raise ValueError("Expected at least one language.")
+    for code, name in value.items():
+        if not isinstance(code, str) or not LANGUAGE_CODE.match(code.strip()) or code.strip() == "sk":
+            raise ValueError(f"'{code}' is not a language code such as en, de or it (two or three small letters).")
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError(f"Language '{code}' has no name.")
 
 
 ALWAYS_ALLOWED_COMMAND = "boring-admin"  # the way back - see core/policy.py
@@ -421,6 +437,17 @@ VOCAB_SETTINGS = (
         "vocab-digest also saves each email as a .md file here. Empty: no copy.",
         ("vocab-digest",),
         check_optional_folder,
+    ),
+    Setting(
+        "vocab.languages",
+        LANGUAGES,
+        DEFAULT_LANGUAGES,
+        "Vocabulary languages",
+        "The languages translate detects and offers, as code: Slovak name (en: angličtina). "
+        "vocab-digest sends one email per language, in this order. "
+        "Add vocab.dictionaries.<code> in the YAML file for a new language's Dictionary button.",
+        ("translate", "vocab-digest"),
+        check_languages,
     ),
     Setting(
         "vocab.model",

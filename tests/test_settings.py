@@ -30,6 +30,7 @@ EXPECTED_KEYS = {
     "me.vocab-summary-email",
     "vocab.digestTime",
     "vocab.folder",
+    "vocab.languages",
     "vocab.model",
     "vocab.dictionaries.en",
     "vocab.dictionaries.de",
@@ -57,6 +58,7 @@ def test_every_setting_is_complete_and_its_default_passes_its_check(entry):
         settings.URL_GROUPS,
         settings.COMMANDS,
         settings.HOTKEYS,
+        settings.LANGUAGES,
     }
     assert entry.label and entry.description and entry.commands
     assert entry.check is not None

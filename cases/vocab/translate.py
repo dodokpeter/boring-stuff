@@ -1,5 +1,7 @@
 # translate - translate the highlighted English, German or Italian word or
 # sentence into Slovak, in a small window by the mouse pointer (issue #125).
+# The languages are vocab.languages; when the detected one is wrong, pick the
+# right one in the window and it is translated again in it (issue #132).
 #
 # Best started from a global hotkey (boring-setup hotkeys), e.g.
 #   hotkeys:
@@ -24,7 +26,7 @@ import customtkinter as ctk
 
 from cases.gui.boring_admin import single_instance
 from cases.vocab import selection, translator
-from cases.vocab.vocabulary import LANGUAGES, add_pick
+from cases.vocab.vocabulary import add_pick, languages
 from core.icon import generate_icon
 from core.policy import ensure_allowed
 from core.stats import record_usage
@@ -40,6 +42,7 @@ MUTED = ("gray40", "gray65")
 OK = ("#3d6b1f", "#9cc26b")
 SELECTED = ("#dbe8f5", "#1f3a52")
 SHOWN_SOURCE = 300  # characters of the highlighted text shown on top
+PICK_LANGUAGE = "Pick the language"
 
 
 def headword(word):
@@ -66,14 +69,23 @@ def word_text(word):
 
 
 class TranslateApp(ctk.CTk):
-    def __init__(self, text, translate=translator.translate, add=add_pick, open_url=webbrowser.open, position=None):
+    def __init__(
+        self,
+        text,
+        translate=translator.translate,
+        add=add_pick,
+        open_url=webbrowser.open,
+        position=None,
+        known=None,
+    ):
         super().__init__()
+        self.known = known if known is not None else languages()  # code -> name
+        self.requests = 0  # a late answer to an earlier request is dropped
         self.source = " ".join(text.split())
         self.translate_text = translate
         self.add = add
         self.open_url = open_url
         self.result = None
-        self.error = None
         self.words = []
         self.cards = []
         self.card_texts = []  # the wrapped labels of the cards
@@ -91,7 +103,7 @@ class TranslateApp(ctk.CTk):
         self.grid_columnconfigure(0, weight=1)
         # A fixed width: the text is wrapped to what the window really has
         # (see fit_text), which differs between monitors' scaling.
-        ctk.CTkFrame(self, width=WIDTH, height=1, fg_color="transparent").grid(row=4, column=0)
+        ctk.CTkFrame(self, width=WIDTH, height=1, fg_color="transparent").grid(row=5, column=0)
         self.bind("<Configure>", self.fit_text)
 
         shown = self.source if len(self.source) <= SHOWN_SOURCE else self.source[:SHOWN_SOURCE] + " ..."
@@ -104,14 +116,26 @@ class TranslateApp(ctk.CTk):
             font=ctk.CTkFont(size=14, weight="bold"),
         )
         self.source_label.grid(row=0, column=0, sticky="ew", padx=16, pady=(12, 4))
+        language_row = ctk.CTkFrame(self, fg_color="transparent")
+        language_row.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 4))
+        ctk.CTkLabel(language_row, text="Language:", text_color=MUTED).pack(side="left")
+        self.language_menu = ctk.CTkOptionMenu(
+            language_row,
+            values=list(self.known.values()),
+            width=150,
+            command=self.language_picked,
+            state="disabled",
+        )
+        self.language_menu.set("detecting ...")
+        self.language_menu.pack(side="left", padx=(8, 0))
         self.translation = ctk.CTkLabel(self, text="Translating ...", wraplength=WRAP_START, justify="left", anchor="w")
-        self.translation.grid(row=1, column=0, sticky="ew", padx=16)
+        self.translation.grid(row=2, column=0, sticky="ew", padx=16)
         self.word_area = ctk.CTkFrame(self, fg_color="transparent")
-        self.word_area.grid(row=2, column=0, sticky="ew", padx=10, pady=(6, 0))
+        self.word_area.grid(row=3, column=0, sticky="ew", padx=10, pady=(6, 0))
         self.word_area.grid_columnconfigure(0, weight=1)
 
         bottom = ctk.CTkFrame(self, fg_color="transparent")
-        bottom.grid(row=3, column=0, sticky="ew", padx=16, pady=12)
+        bottom.grid(row=4, column=0, sticky="ew", padx=16, pady=12)
         bottom.grid_columnconfigure(0, weight=1)
         self.status = ctk.CTkLabel(bottom, text="", anchor="w", justify="left", wraplength=WRAP_START)
         self.status.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 6))
@@ -192,39 +216,74 @@ class TranslateApp(ctk.CTk):
 
     # --- translating ----------------------------------------------------------
 
-    def start(self):
-        """Translate in the background; the window stays responsive."""
+    def start(self, language=None):
+        """Translate in the background - in `language` when it's given,
+        else in the detected one; the window stays responsive."""
         if not self.source:
             self.show({"error": "Nothing is highlighted - highlight a word or a sentence first."})
             return
-        threading.Thread(target=self.work, daemon=True).start()
-        self.pending.append(self.after(100, self.poll))
+        self.requests += 1
+        request = self.requests
+        answer = {}
 
-    def work(self):
-        try:
-            self.result = self.translate_text(self.source)
-        except Exception as error:  # noqa: BLE001 - shown in the window
-            self.error = str(error)
+        def work():
+            try:
+                answer["result"] = (
+                    self.translate_text(self.source)
+                    if language is None
+                    else self.translate_text(self.source, language=language)
+                )
+            except Exception as error:  # noqa: BLE001 - shown in the window
+                answer["result"] = {"error": str(error)}
 
-    def poll(self):
-        if self.result is None and self.error is None:
-            self.pending.append(self.after(100, self.poll))
+        def poll():
+            if request != self.requests:
+                return  # a newer request is running
+            if "result" not in answer:
+                self.pending.append(self.after(100, poll))
+                return
+            self.show(answer["result"])
+
+        threading.Thread(target=work, daemon=True).start()
+        self.pending.append(self.after(100, poll))
+
+    def language_picked(self, name):
+        """The language was corrected: translate again in it (issue #132)."""
+        code = next((code for code, label in self.known.items() if label == name), None)
+        if code is None or (self.result and self.result.get("language") == code):
             return
-        self.show(self.result if self.error is None else {"error": self.error})
+        self.clear()
+        self.language_menu.configure(state="disabled")
+        self.translation.configure(text=f"Translating as {name} ...")
+        self.start(code)
+
+    def clear(self):
+        """Back to the state before the first answer: no cards, nothing to add."""
+        for card in self.cards:
+            card.destroy()
+        self.result = None
+        self.words, self.cards, self.card_texts = [], [], []
+        self.current = 0
+        self.added = set()
+        self.add_button.configure(state="disabled")
+        self.dictionary_button.configure(state="disabled")
+        self.set_status("", MUTED)
 
     def show(self, result):
         if "error" in result:
             self.translation.configure(text="")
             self.set_status(result["error"], ERROR)
+            self.show_language(self.result["language"] if self.result else None)
             return
         self.result = result
         self.words = result["words"]
         language = result["language"]
-        if language not in LANGUAGES:
+        self.show_language(language)
+        if language not in self.known:
             self.translation.configure(text=result["translation"])
-            self.set_status("Not English, German or Italian - shown, but it can't be added.", MUTED)
+            self.set_status("Not one of your languages - pick its language above to add it.", MUTED)
             return
-        label = LANGUAGES[language]
+        label = self.known[language]
         if result["kind"] == "sentence":
             self.translation.configure(text=f"{result['translation']}\n\n({label})")
         else:
@@ -249,6 +308,10 @@ class TranslateApp(ctk.CTk):
             self.select(0)
         else:
             self.set_status("No words to add from this sentence.", MUTED)
+
+    def show_language(self, language):
+        self.language_menu.configure(state="normal" if self.source else "disabled")
+        self.language_menu.set(self.known.get(language, PICK_LANGUAGE))
 
     # --- words ---------------------------------------------------------------
 

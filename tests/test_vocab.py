@@ -55,9 +55,24 @@ def test_a_pick_is_stored_once_until_it_is_sent():
     assert vocabulary.add_pick(word(), now=TODAY)  # sent before: it can come again
 
 
-def test_only_english_german_and_italian_words_are_added():
+def test_only_words_in_the_configured_languages_are_added():
     with pytest.raises(ValueError):
         vocabulary.add_pick(word(language="other"))
+
+
+def test_the_languages_come_from_the_config():
+    assert vocabulary.languages() == {"en": "angličtina", "de": "nemčina", "it": "taliančina"}
+    config("vocab:\n  languages:\n    fr: francúzština\n    de: nemčina\n")
+    assert vocabulary.languages() == {"fr": "francúzština", "de": "nemčina"}
+    assert vocabulary.add_pick(word(language="fr", base="table", article="la"), now=TODAY)
+    with pytest.raises(ValueError, match="francúzština, nemčina"):
+        vocabulary.add_pick(word(language="it"))
+
+
+@pytest.mark.parametrize("languages", ["[]", "{}", "{EN: x}", "{en: ''}", "{sk: slovenčina}", "{other: x}"])
+def test_invalid_languages_fall_back_to_the_defaults(languages):
+    config(f"vocab:\n  languages: {languages}\n")
+    assert list(vocabulary.languages()) == ["en", "de", "it"]
 
 
 def test_a_damaged_line_is_skipped_and_kept():
@@ -123,6 +138,45 @@ def test_another_language_is_shown_but_has_no_dictionary():
     result = translator.parse_reply(reply(language="fr", kind="word", translation="stôl", words=[]), "table")
     assert result["language"] == "other"
     assert translator.dictionary_url({"language": "other", "base": "table"}) is None
+
+
+def test_the_prompt_lists_the_configured_languages():
+    config("vocab:\n  languages:\n    fr: francúzština\n    de: nemčina\n")
+    prompt = translator.build_prompt("table")
+    assert "learning French and German." in prompt
+    assert 'Detect its language: "fr", "de"' in prompt
+    assert '"language": "fr" | "de" | "other"' in prompt
+
+
+def test_a_given_language_is_asked_for_and_kept():
+    asked = []
+
+    def ask(prompt, _model):
+        asked.append(prompt)
+        return reply(language="en", kind="word", translation="stôl", words=[{"word": "Tisch", "base": "Tisch"}])
+
+    result = translator.translate("Tisch", language="de", ask=ask)
+
+    assert 'The text is in German ("de")' in asked[0]
+    assert "Detect its language" not in asked[0]
+    assert result["language"] == "de" and result["words"][0]["language"] == "de"
+
+
+def test_an_unknown_given_language_is_refused_before_asking():
+    with pytest.raises(translator.TranslationError, match="vocab.languages"):
+        translator.translate("Tisch", language="fr", ask=lambda *_args: pytest.fail("asked"))
+
+
+def test_an_added_language_has_its_dictionary_from_the_yaml():
+    config(
+        "vocab:\n  languages:\n    fr: francúzština\n    es: španielčina\n"
+        "  dictionaries:\n    fr: https://www.larousse.fr/dictionnaires/francais/{word}\n"
+    )
+    assert translator.dictionary_url(word(language="fr", base="table")) == (
+        "https://www.larousse.fr/dictionnaires/francais/table"
+    )
+    assert translator.dictionary_url(word(language="es", base="mesa")) is None
+    assert translator.dictionary_url(word(language="de")) is None  # not a language any more
 
 
 @pytest.mark.parametrize("text", ["no json here", "{not json}", reply(language="de", kind="word", words=[])])
@@ -240,6 +294,18 @@ def test_one_email_per_language_with_new_words(sent):
     assert digest.send_digest(TODAY, send=fake_send(sent), log=logged.append) == 0
     assert sent == []  # nothing new - nothing sent
     assert logged[-1] == "No new words - nothing to send."
+
+
+def test_the_emails_go_in_the_configured_order(sent):
+    add_three()
+    config("me:\n  vocab-summary-email: me@example.com\nvocab:\n  languages:\n    it: taliančina\n    de: nemčina\n")
+
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _line: None) == 0
+
+    assert [subject for _to, subject, _body in sent] == [
+        "Slovíčka - taliančina - 8. 12. 2026",
+        "Slovíčka - nemčina - 8. 12. 2026",
+    ]
 
 
 def test_no_email_address_sends_nothing_and_keeps_the_words(sent):

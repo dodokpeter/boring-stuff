@@ -613,8 +613,8 @@ above).
 
 ### cases/vocab
 
-Translate a highlighted English, German or Italian word or sentence into
-Slovak, collect the words worth learning, and get them by email each
+Translate a highlighted English, German or Italian word or sentence (or
+another language you set in `vocab.languages`) into Slovak, collect the words worth learning, and get them by email each
 morning - one email per language. See issue #125.
 
 **Privacy:** the highlighted text is sent to Claude. Don't use it on
@@ -642,8 +642,13 @@ Run command (a windowed app, no console): `translate`
 - **Enter** adds the word to today's words (Up/Down or a click picks one
   in a sentence; a word's window then closes by itself). **B** opens it in
   an online dictionary. **Esc** closes.
+- **Language** shows the language Claude detected. If it's wrong (a word
+  that exists in two languages), pick the right one: the window is cleared
+  and the text is translated again in that language, and **Enter** adds the
+  word under it - so it goes into the right email. Text in none of your
+  languages is translated too; pick its language to add it. See issue #132.
 - Claude (`claude -p`, no tools) answers in about 5 seconds - mostly starting
-  Claude Code. Other languages are translated too, but can't be added.
+  Claude Code.
 
 The words are kept in `~/.boring-stuff/vocabulary.jsonl` (sent ones stay,
 marked sent). A word already waiting isn't added twice.
@@ -685,10 +690,17 @@ Configuration (in `~/.boring-stuff/BoringStuff.yml`, or Boring admin ->
       digestTime: "07:00:00"
       folder: ""            # also save each email as a .md file here (empty: off)
       model: sonnet         # the Claude model translate asks
+      languages:            # code: Slovak name - offered in translate, emails go in this order
+        en: angličtina
+        de: nemčina
+        it: taliančina
       dictionaries:         # {word} = the base form
         en: https://dictionary.cambridge.org/dictionary/english/{word}
         de: https://www.dict.cc/?s={word}
         it: https://www.wordreference.com/itit/{word}
+
+A language added to `vocab.languages` (e.g. `fr: francúzština`) gets a
+Dictionary button once `vocab.dictionaries.fr` is set in the YAML file.
 
 ### cases/webs
 

@@ -6,22 +6,37 @@ import json
 import uuid
 from datetime import datetime
 
-from core.configuration.settings import read
+from core.configuration.settings import DEFAULT_LANGUAGES, check_languages, read
 from core.configuration.user_conf import DEFAULT_CONFIG_NAME, config_directory, write_atomically, yaml_handler
 
 FILE_NAME = "vocabulary.jsonl"
-LANGUAGES = {"en": "angličtina", "de": "nemčina", "it": "taliančina"}  # in the order the emails go
 
 
-def saved_value(key):
-    """The value of registered setting `key` in BoringStuff.yml, or its
-    default - read without creating the file and never prompted for."""
+def saved_config():
+    """BoringStuff.yml as loaded, or {} - read without creating the file."""
     try:
         path = config_directory() / DEFAULT_CONFIG_NAME
         data = yaml_handler().load(path.read_text(encoding="utf-8")) if path.is_file() else {}
     except Exception:  # noqa: BLE001 - an unreadable config has the defaults
         data = {}
-    return read(data or {}, key)
+    return data if isinstance(data, dict) else {}
+
+
+def saved_value(key):
+    """The value of registered setting `key` in BoringStuff.yml, or its
+    default - read without creating the file and never prompted for."""
+    return read(saved_config(), key)
+
+
+def languages():
+    """The languages worked with (issue #132): code -> Slovak name, in the
+    order the emails go. vocab.languages, or en/de/it when it isn't valid."""
+    value = saved_value("vocab.languages")
+    try:
+        check_languages(value)
+    except ValueError:
+        return dict(DEFAULT_LANGUAGES)
+    return {str(code).strip(): str(name).strip() for code, name in value.items()}
 
 
 def vocabulary_path():
@@ -34,13 +49,14 @@ def read_picks():
     path = vocabulary_path()
     if not path.is_file():
         return []
+    known = languages()
     picks = []
     for line in path.read_text(encoding="utf-8").splitlines():
         try:
             pick = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if isinstance(pick, dict) and pick.get("id") and pick.get("language") in LANGUAGES:
+        if isinstance(pick, dict) and pick.get("id") and pick.get("language") in known:
             picks.append(pick)
     return picks
 
@@ -62,8 +78,9 @@ def same_word(a, b):
 def add_pick(word, now=None):
     """Add `word` (a translator word: language, base, meanings, ...) to the
     picks. Returns False if it's already waiting to be sent."""
-    if word.get("language") not in LANGUAGES:
-        raise ValueError(f"Only {', '.join(LANGUAGES)} words can be added.")
+    known = languages()
+    if word.get("language") not in known:
+        raise ValueError(f"Only {', '.join(known.values())} words can be added.")
     picks = read_picks()
     if any(same_word(pick, word) for pick in unsent(picks)):
         return False
