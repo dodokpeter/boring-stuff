@@ -98,8 +98,9 @@ part programmatically.
 ## Add Boring Stuff to the File Explorer right-click menu
 
 A "Boring" submenu, on files: `move-to` (share/output), `daterename` plus
-`negative`, `mp4to3`, `splitfiles` (`.mp4`, `.pdf`), `email-extract`,
-`summarizator` (documents) and `daterename --exif` (the last 6 only appear
+`negative`, `shrink` (pictures and videos), `mp4to3`, `splitfiles`
+(`.mp4`, `.pdf`), `email-extract`, `summarizator` (documents) and
+`daterename --exif` (the last 7 only appear
 on their relevant file types);
 on folders: `move-to` (share/output), `makezip`, `joinfiles` and
 `daterename` (both modes).
@@ -610,6 +611,37 @@ Run command:
 Also available from the File Explorer right-click menu on common image
 files (see "Add Boring Stuff to the File Explorer right-click menu"
 above).
+
+#### Shrink
+Make a smaller copy of a phone photo or video for sending by email or chat,
+next to the original: `photo.jpg` -> `photo_small.jpg`. The original is
+never touched; an existing copy isn't overwritten (`photo_small (1).jpg`).
+See issue #76.
+
+Run command:
+
+    shrink [file]
+
+It prints e.g. `12.4 MB -> 0.9 MB (-93 %)`, and says so when the copy isn't
+smaller (both files are kept).
+
+- **Pictures** (jpg, jpeg, png, webp, heic): the longest side is scaled down
+  to `shrink.max_side` (never up), turned the way the camera's EXIF
+  orientation says, and saved as JPEG at `shrink.jpeg_quality`. A picture
+  with transparency stays PNG.
+- **Videos** (mp4, mov): ffmpeg scales the longest side to at most 1280 px,
+  with H.264 (`-crf 28`) and AAC audio, into an `.mp4`. Needs ffmpeg on
+  `PATH`.
+
+Also in the File Explorer right-click menu: Boring -> **Shrink for
+sharing**, on the file types above.
+
+Configuration (in `~/.boring-stuff/BoringStuff.yml`, or Boring admin ->
+**Shrink**):
+
+    shrink:
+      max_side: 1920       # pixels, the longest side of a picture
+      jpeg_quality: 85     # 1-95
 
 ### cases/vocab
 

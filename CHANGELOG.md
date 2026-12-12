@@ -35,6 +35,13 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `shrink`: a smaller copy of a photo or a video for sharing, next to the
+  original (`photo.jpg` -> `photo_small.jpg`). Pictures (jpg, png, webp,
+  heic) are scaled to `shrink.max_side` and saved at `shrink.jpeg_quality`;
+  videos (mp4, mov) go through ffmpeg at 1280 px, H.264 and AAC. Also in the
+  Explorer menu as "Shrink for sharing" - re-run
+  `boring-setup explorer-menu` to get it. New dependency: `pillow-heif`.
+  See issue #76.
 - `translate`: a **Language** picker in the window. When Claude detects the
   wrong language, pick the right one and the text is translated again in it;
   the word is then added under that language. The languages are configurable

@@ -175,9 +175,18 @@ def test_register_all_puts_the_exif_rename_on_folders_and_exif_images_only():
         assert not key_exists(f"Software\\Classes\\{key}\\shell\\BoringTestByType\\shell\\DateRenameExif")
 
 
-def test_jpg_keeps_negative_alongside_the_exif_rename():
+def test_jpg_keeps_negative_alongside_shrink_and_the_exif_rename():
     names = [name for name, _label, _bat in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION[".jpg"]]
-    assert names == ["Negative", "DateRenameExif"]
+    assert names == ["Negative", "Shrink", "DateRenameExif"]
+
+
+def test_shrink_is_offered_on_pictures_and_videos_only():
+    offered = {
+        extension
+        for extension, items in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION.items()
+        if any(name == "Shrink" for name, _label, _bat in items)
+    }
+    assert offered == {".jpg", ".jpeg", ".png", ".webp", ".heic", ".mp4", ".mov"}
 
 
 def test_every_menu_item_has_a_launcher():

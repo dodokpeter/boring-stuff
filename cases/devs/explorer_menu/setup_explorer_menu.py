@@ -1,7 +1,7 @@
 #! python3
 # One-time setup for the "Boring" File Explorer right-click submenu:
-#   - on files: move-to (share/output), daterename, plus negative, mp4to3,
-#     splitfiles (.mp4, .pdf), email-extract, summarizator (documents) and
+#   - on files: move-to (share/output), daterename, plus negative, shrink,
+#     mp4to3, splitfiles (.mp4, .pdf), email-extract, summarizator (documents) and
 #     daterename --exif, which only appear on their relevant extensions - see
 #     FILE_ONLY_ITEMS_BY_EXTENSION below
 #   - on folders: move-to (share/output), makezip, joinfiles, daterename
@@ -68,6 +68,10 @@ SUMMARIZE_EXTENSIONS = [
     ".epub",
 ]  # fmt: skip
 
+# Pictures and videos "shrink" makes a smaller copy of (issue #76) - its
+# IMAGE_EXTENSIONS and VIDEO_EXTENSIONS.
+SHRINK_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".heic", ".mp4", ".mov"]
+
 # Extensions "negative" shows up on - a reasonable common set, not
 # exhaustive of everything Pillow can actually open (see issue #58).
 NEGATIVE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".bmp", ".gif"]
@@ -115,6 +119,7 @@ def build_file_only_items():
         ([".msg"], ("EmailExtract", "Extract email (email-extract)", "run_email_extract_file.bat")),
         (SUMMARIZE_EXTENSIONS, ("Summarizator", "Summarize (summarizator)", "run_summarizator.bat")),
         (NEGATIVE_EXTENSIONS, ("Negative", "Invert to negative", "run_negative.bat")),
+        (SHRINK_EXTENSIONS, ("Shrink", "Shrink for sharing", "run_shrink.bat")),
         (EXIF_EXTENSIONS, DATE_RENAME_EXIF_ITEM),
     ]
     items = {}
@@ -138,6 +143,7 @@ WRAPPERS = [
     Wrapper("run_splitfiles.bat", "splitfiles", '"%~1"'),
     Wrapper("run_email_extract_file.bat", "email-extract", '"%~1"'),
     Wrapper("run_negative.bat", "negative", '"%~1"'),
+    Wrapper("run_shrink.bat", "shrink", '"%~1"'),
     Wrapper(
         "run_summarizator.bat",
         "summarizator",

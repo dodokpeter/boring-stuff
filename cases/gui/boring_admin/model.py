@@ -31,6 +31,7 @@ SECTION_TITLES = {
     "wallpaper": "Wallpaper",
     "splitfiles": "Split files",
     "daterename": "Date rename",
+    "shrink": "Shrink",
     "outlook": "Outlook",
     "batch": "Batch",
     "pinterest": "Pinterest",

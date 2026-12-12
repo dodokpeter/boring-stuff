@@ -21,6 +21,8 @@ EXPECTED_KEYS = {
     "splitfiles.minutes",
     "splitfiles.pdf_pages_per_part",
     "daterename.format",
+    "shrink.max_side",
+    "shrink.jpeg_quality",
     "outlook.dropFolderName",
     "batch.scheduleTime",
     "pinterest.randomBoard",
@@ -148,6 +150,7 @@ CONFIG_READERS = {"load_config", "load_config_value"}
 REVIEWED_LOAD_CONFIG = {
     "cases/devs/hotkeys/setup_hotkeys.py",
     "cases/devs/summarizator.py",
+    "cases/pictures/shrink.py",
     "cases/webs/openwebs.py",
     "cases/webs/splitfiles.py",
     "cases/wins/daterename.py",

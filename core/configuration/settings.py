@@ -85,6 +85,11 @@ def check_date_format(value):
         raise ValueError(f"'{value}' produces '{sample}', which can't be part of a file name.")
 
 
+def check_jpeg_quality(value):
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= 95:
+        raise ValueError(f"'{value}' is not a JPEG quality from 1 to 95.")
+
+
 def check_url(value):
     if not isinstance(value, str) or not re.match(r"^https?://\S+$", value.strip()):
         raise ValueError(f"'{value}' is not an http(s) URL.")
@@ -340,6 +345,26 @@ SETTINGS = (
         "Default number of pages per part when splitting a .pdf.",
         ("splitfiles",),
         check_positive_whole_number,
+        minimum=1,
+    ),
+    Setting(
+        "shrink.max_side",
+        NUMBER,
+        1920,
+        "Picture size (pixels)",
+        "shrink scales a picture's longest side down to this (never up).",
+        ("shrink",),
+        check_positive_whole_number,
+        minimum=1,
+    ),
+    Setting(
+        "shrink.jpeg_quality",
+        NUMBER,
+        85,
+        "JPEG quality",
+        "The quality shrink saves a picture at: 1-95, higher is better and bigger.",
+        ("shrink",),
+        check_jpeg_quality,
         minimum=1,
     ),
     Setting(
