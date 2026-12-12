@@ -73,7 +73,8 @@ or Anaconda needed.
 | `yt-dlp` | YouTube video/audio downloads |
 | `quickjs` | JS runtime for yt-dlp's challenge-solving |
 | `googlesearch-python` | Scrapes Google results for `lucky` |
-| `pillow` | Image processing (`negative`, `clipsave`, `background`, taskbar icon) |
+| `pillow` | Image processing (`negative`, `shrink`, `clipsave`, `background`, taskbar icon) |
+| `pillow-heif` | Reads iPhone HEIC photos (`shrink`) |
 | `pyperclip` | Clipboard read/write (`b64d`/`b64e`, `mapit`, `clipsave`) |
 | `pywin32` | Windows-only Shell/taskbar Jump List integration |
 | `xmltodict` | Parses the Pinterest RSS feed |
