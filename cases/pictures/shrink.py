@@ -18,7 +18,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from core.configuration.settings import read
+from core.configuration.settings import read, setting
 from core.configuration.user_conf import load_config
 from core.files import unique_path
 from core.policy import ensure_allowed
@@ -32,8 +32,16 @@ VIDEO_CRF = 28
 
 
 def shrink_setting(key):
-    """shrink.* are optional preferences: a missing key is its default."""
-    return read(load_config(None), key)
+    """shrink.* are optional preferences: a missing key is its default, and
+    a value that fails its check (edited by hand) warns and uses it too."""
+    value = read(load_config(None), key)
+    try:
+        setting(key).validate(value)
+    except ValueError as error:
+        default = setting(key).default
+        print(f"Warning: {key}: {error} Using {default}.")
+        return default
+    return value
 
 
 def size_text(size):
@@ -81,7 +89,11 @@ def shrink_image(path, max_side, quality):
             image.save(target, "PNG", optimize=True)
             return target
         target = unique_path(path.with_name(f"{path.stem}{SUFFIX}.jpg"))
-        image.convert("RGB").save(target, "JPEG", quality=quality, optimize=True, progressive=True)
+        # Pillow writes a profile only when it's passed: without it an iPhone's
+        # Display P3 photo looks dull. A CMYK or greyscale profile doesn't fit
+        # the converted RGB pixels, so only an RGB one is kept.
+        icc = image.info.get("icc_profile") if image.mode in ("RGB", "RGBA") else None
+        image.convert("RGB").save(target, "JPEG", quality=quality, optimize=True, progressive=True, icc_profile=icc)
         return target
 
 
@@ -123,6 +135,9 @@ def shrink_video(path, run=subprocess.run):
     except subprocess.CalledProcessError as error:
         target.unlink(missing_ok=True)
         raise RuntimeError(f"ffmpeg failed (exit code {error.returncode}).") from error
+    except BaseException:  # Ctrl+C, a closed console: no half-written copy left behind
+        target.unlink(missing_ok=True)
+        raise
     return target
 
 
@@ -150,6 +165,9 @@ def main(argv=None):
         return 1
     try:
         result = shrink(path)
+    except Image.DecompressionBombError:
+        print(f"Not shrunk: the picture is bigger than {2 * Image.MAX_IMAGE_PIXELS / 1e6:.0f} megapixels.")
+        return 1
     except (ValueError, RuntimeError, UnidentifiedImageError, OSError) as error:
         print(f"Not shrunk: {error}")
         return 1

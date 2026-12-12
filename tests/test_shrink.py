@@ -70,13 +70,69 @@ def test_a_small_picture_is_never_upscaled(tmp_path):
         assert image.size == (300, 200)
 
 
-def test_the_configured_size_and_quality_are_used(tmp_path):
+def test_the_configured_size_and_quality_are_used(tmp_path, folder):
+    noisy = Image.effect_noise((1000, 2000), 60).convert("RGB")
+    noisy.save(folder / "photo.webp", lossless=True)
+    default_copy = shrink.shrink(folder / "photo.webp")
+
     config("shrink:\n  max_side: 500\n  jpeg_quality: 40\n")
-    original = picture(tmp_path / "photo.webp", (1000, 2000))
-    copy = shrink.shrink(original)
-    assert copy.name == "photo_small.jpg"
+    copy = shrink.shrink(folder / "photo.webp")
+
+    assert copy.name == "photo_small (1).jpg"
     with Image.open(copy) as image:
         assert image.size == (250, 500)
+        reference = folder / "reference.jpg"
+        image.convert("RGB").save(reference, "JPEG", quality=40)
+        with Image.open(reference) as expected:
+            assert image.quantization == expected.quantization
+    with Image.open(default_copy) as image:
+        assert image.quantization != Image.open(reference).quantization
+
+
+@pytest.mark.parametrize(
+    ("text", "warning"),
+    [
+        ("max_side: 0", "shrink.max_side"),
+        ("max_side: '1920'", "shrink.max_side"),
+        ("jpeg_quality: 100", "shrink.jpeg_quality"),
+    ],
+)
+def test_a_bad_setting_warns_and_uses_the_default(folder, capsys, text, warning):
+    config(f"shrink:\n  {text}\n")
+    original = picture(folder / "photo.jpg", (4000, 3000))
+
+    assert shrink.main([str(original)]) == 0
+
+    assert f"Warning: {warning}" in capsys.readouterr().out
+    with Image.open(folder / "photo_small.jpg") as image:
+        assert image.size == (1920, 1440)
+
+
+def test_the_colour_profile_is_kept(folder):
+    from PIL import ImageCms
+
+    profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+    original = folder / "p3.png"
+    Image.new("RGB", (3000, 2000), (250, 40, 40)).save(original, icc_profile=profile)
+
+    with Image.open(shrink.shrink(original)) as image:
+        assert image.format == "JPEG"
+        assert image.info.get("icc_profile") == profile
+
+
+def test_a_greyscale_profile_is_not_put_on_rgb_pixels(folder):
+    original = folder / "grey.jpg"
+    Image.new("L", (3000, 2000), 128).save(original, icc_profile=b"not an rgb profile")
+    with Image.open(shrink.shrink(original)) as image:
+        assert "icc_profile" not in image.info
+
+
+def test_a_too_big_picture_is_explained(folder, monkeypatch, capsys):
+    original = picture(folder / "huge.jpg", (400, 300))
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1000)
+    assert shrink.main([str(original)]) == 1
+    assert "megapixels" in capsys.readouterr().out
+    assert list(folder.iterdir()) == [original]
 
 
 def test_a_transparent_picture_stays_png(tmp_path):
@@ -161,6 +217,20 @@ def test_a_failed_ffmpeg_leaves_no_copy(folder, monkeypatch):
     video = folder / "clip.mp4"
     video.write_bytes(b"x")
     with pytest.raises(RuntimeError, match="ffmpeg failed"):
+        shrink.shrink_video(video, run=run)
+    assert list(folder.iterdir()) == [video]
+
+
+def test_an_interrupted_ffmpeg_leaves_no_copy(folder, monkeypatch):
+    monkeypatch.setattr(shrink.shutil, "which", lambda _name: "ffmpeg")
+
+    def run(command, check):
+        Path(command[-1]).write_bytes(b"half")
+        raise KeyboardInterrupt
+
+    video = folder / "clip.mp4"
+    video.write_bytes(b"x")
+    with pytest.raises(KeyboardInterrupt):
         shrink.shrink_video(video, run=run)
     assert list(folder.iterdir()) == [video]
 
