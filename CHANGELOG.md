@@ -34,6 +34,13 @@ not backfilled here.
 - `youtube` renamed to `yt` (module file `cases/webs/youtube.py` renamed to
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
+### Security
+- Dependencies with known vulnerabilities upgraded (issue #135):
+  `pillow` 12.3.0 -> 13.0.0 (among others a heap buffer overflow in the
+  JPEG decoder - `shrink`, `negative`, `clipsave` and `background` open
+  pictures), `certifi` -> 2026.11.20, `urllib3` -> 2.8.0, `yt-dlp` ->
+  2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
+
 ### Added
 - `translate` and `vocab-digest`: a word added from a highlighted sentence
   shows both the sentence (the word in bold in the email) and Claude's
