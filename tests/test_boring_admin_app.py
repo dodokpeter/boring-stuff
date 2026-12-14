@@ -128,7 +128,6 @@ def test_vocabulary_languages_are_edited_in_rows(app):
     [
         ("Vocabulary", "vocab.languages", ["en", "de", "fr"]),
         ("Hotkeys", "hotkeys", ["clipsave"]),
-        ("Open webs", "openwebs", "https://example.com"),
     ],
 )
 def test_a_row_editor_shows_a_value_that_is_not_a_mapping_as_an_error(app, section, key, value):

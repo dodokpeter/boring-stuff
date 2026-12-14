@@ -31,7 +31,7 @@ Optional, only for the commands that use them:
 | `winget install ffmpeg` | `yt` (MP3), `mp4to3`, `splitfiles` / `joinfiles` on videos |
 | `winget install denoland.deno` | `yt` - YouTube needs a JavaScript runtime |
 | [Claude Code](https://claude.com/claude-code) (`claude`), signed in | `summarizator` |
-| Google Drive for Desktop (or OneDrive) | `cloud.folder`: `move-to`, `shared-drive`, `yt -c`, `batch`, `config-backup` |
+| Google Drive for Desktop (or OneDrive) | `cloud.folder`: `move-to`, `yt -c`, `batch`, `config-backup` |
 
 ## 2a. Install as a tool
 
@@ -48,7 +48,7 @@ uv tool update-shell
 that folder to your `PATH` once. Open a new terminal and check it works:
 
 ```powershell
-hello
+stats
 ```
 
 Continue with step 3.
@@ -97,7 +97,7 @@ PowerShell profile. Then make the commands available - pick one:
 Check it works:
 
 ```powershell
-hello
+stats
 ```
 
 ## 3. Optional: Windows integration

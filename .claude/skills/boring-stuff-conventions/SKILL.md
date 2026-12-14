@@ -6,7 +6,7 @@ description: House rules and workflow for the boring-stuff repository (C:\Projec
 # Boring Stuff repo conventions
 
 This repo is a personal collection of small Windows automation commands
-(`lucky`, `clipsave`, `b64d`/`b64e`, `prune-branches`, `background`, and
+(`translate`, `clipsave`, `b64d`/`b64e`, `prune-branches`, `background`, and
 more). The conventions below came out of real bugs hit and fixed while
 building it out - following them saves you from repeating that work.
 
@@ -21,7 +21,8 @@ building it out - following them saves you from repeating that work.
 - `cases/git` - git-related utilities
 - `cases/gui` - windowed (customtkinter) apps, e.g. Boring admin
 
-`scripts/` only holds `hello.py` - nothing else belongs there. `core/` holds
+There is no top-level `scripts/` folder any more (its only command, `hello`,
+was removed in issue #108) - don't add one back. `core/` holds
 shared infrastructure, most importantly `core/configuration/user_conf.py`:
 the single config loader/saver, backed by one YAML file at
 `~/.boring-stuff/BoringStuff.yml`. If a script needs a user-specific
@@ -32,28 +33,28 @@ mechanisms before they got consolidated into this one, and it was a real
 mess to unwind.
 
 If a script *requires* a config value to run (not just an optional
-preference with a working default, like `openwebs`'s groups), use
+preference with a working default, like `splitfiles`'s part length), use
 `load_config_value(config_name, message, default, *config_keys, validate=...)`
 instead of indexing the config dict directly - it supports a nested key
 path (`"wallpaper", "directory"`), prompts for and persists a missing value
 instead of raising a raw `KeyError`, and raises `MissingConfigError` if the
 prompt itself can't be completed (no terminal attached, or cancelled),
 which the script should catch and turn into a message + non-zero exit. See
-`background.py`/`pinterest.py` for the pattern, including the optional
+`background.py` for the pattern, including the optional
 `validate` callback (`background`'s wallpaper directory is checked to
 actually exist and be non-empty before it's saved).
 
 ## Adding or fixing a command
 
 Every command is a real console-script entry point in `pyproject.toml`,
-e.g. `lucky = "cases.webs.lucky:main"`. There used to be an older mechanism
+e.g. `shrink = "cases.pictures.shrink:main"`. There used to be an older mechanism
 (`scripts/*.bat` shims relying on a `%BORING_STUFF_PATH%` environment
 variable) - that variable is unset on this machine and the whole approach
 is dead. Never resurrect it; always register new commands as proper entry
 points instead.
 
 Give each script's entry point a `main(argv=None)` function built on
-`argparse` when it takes arguments (see `cases/webs/lucky.py` or
+`argparse` when it takes arguments (see `cases/pictures/shrink.py` or
 `cases/webs/mp4to3.py` for the pattern). This isn't just style - it's what
 lets tests call `module.main([...])` directly instead of monkeypatching
 `sys.argv`, which is both cleaner and more reliable.
@@ -168,7 +169,7 @@ command against a real (throwaway) clipboard value, a real small `ffmpeg`
 conversion, a real temporary git repo (bare "remote" + clone, matching the
 pattern in `tests/test_prune_branches.py`). This has caught real bugs that
 mocks alone would have missed - the Windows-vs-Linux path-separator bugs in
-`mp4to3.py`/`pinterest.py`, for instance, only showed up once tests ran on
+`mp4to3.py` and the since-removed `pinterest.py`, for instance, only showed up once tests ran on
 real CI rather than just against mocks on this Windows machine.
 
 Run `uv run pytest tests/ -q` before every commit. If you touch anything

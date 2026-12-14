@@ -19,7 +19,6 @@ FOLDER = "folder"
 URL = "url"
 TIME = "time"
 DATE_FORMAT = "date_format"
-URL_GROUPS = "url_groups"
 COMMANDS = "commands"
 HOTKEYS = "hotkeys"
 LANGUAGES = "languages"
@@ -93,18 +92,6 @@ def check_jpeg_quality(value):
 def check_url(value):
     if not isinstance(value, str) or not re.match(r"^https?://\S+$", value.strip()):
         raise ValueError(f"'{value}' is not an http(s) URL.")
-
-
-def check_url_groups(value):
-    if not isinstance(value, dict) or not value:
-        raise ValueError("Expected at least one group of URLs.")
-    for group, urls in value.items():
-        if not str(group).strip():
-            raise ValueError("A group has no name.")
-        if not isinstance(urls, list) or not urls:
-            raise ValueError(f"Group '{group}' has no URLs.")
-        for url in urls:
-            check_url(url)
 
 
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -250,26 +237,6 @@ class Setting:
             self.check(value)
 
 
-DEFAULT_URL_GROUPS = {
-    "init": [
-        "https://mail.google.com",
-        "https://calendar.google.com",
-        "https://translate.google.com",
-    ],
-    "s": [
-        "https://facebook.com",
-        "https://twitter.com",
-        "https://linkedin.com",
-        "https://pinterest.com",
-        "https://azet.sk",
-    ],
-    "n": [
-        "https://hnonline.sk",
-        "https://aktuality.sk",
-        "https://sport.aktuality.sk",
-    ],
-}
-
 SETTINGS = (
     Setting(
         "cloud.folder",
@@ -277,7 +244,7 @@ SETTINGS = (
         None,
         "Cloud folder root",
         "Your Google Drive / OneDrive folder (e.g. the Google Drive for Desktop mount).",
-        ("move-to", "shared-drive", "yt", "batch", "config-backup"),
+        ("move-to", "yt", "batch", "config-backup"),
         check_existing_folder,
     ),
     Setting(
@@ -286,7 +253,7 @@ SETTINGS = (
         "share",
         "Share subfolder",
         "Subfolder of the cloud folder for 'Move to share'.",
-        ("move-to", "shared-drive"),
+        ("move-to",),
         check_not_empty,
     ),
     Setting(
@@ -393,24 +360,6 @@ SETTINGS = (
         "When Windows Task Scheduler runs the daily batch (HH:MM:00).",
         ("batch-schedule",),
         check_schedule_time,
-    ),
-    Setting(
-        "pinterest.randomBoard",
-        URL,
-        None,
-        "Pinterest board RSS",
-        "RSS feed of the board pinterest picks a random pin from.",
-        ("pinterest",),
-        check_url,
-    ),
-    Setting(
-        "openwebs",
-        URL_GROUPS,
-        DEFAULT_URL_GROUPS,
-        "Site groups",
-        "openwebs <group> opens the group's sites; without a group, all of them.",
-        ("openwebs",),
-        check_url_groups,
     ),
     Setting(
         "policy.disabled",

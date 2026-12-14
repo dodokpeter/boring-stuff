@@ -1,5 +1,5 @@
 # Shared helpers for resolving a cloud-synced destination, used by
-# shared-drive, move-to, and yt's -c flag. No Google Drive API/OAuth -
+# move-to and yt's -c flag. No Google Drive API/OAuth -
 # cloud.folder is just a plain local path (typically a Google Drive for
 # Desktop mount); whatever sync client is watching it picks up changes on
 # its own.

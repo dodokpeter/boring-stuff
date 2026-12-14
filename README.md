@@ -69,15 +69,13 @@ or Anaconda needed.
 | :--- | :--- |
 | `pyyaml` | Reads/writes `~/.boring-stuff/BoringStuff.yml` |
 | `openpyxl` | Excel automation |
-| `requests` | HTTP requests (e.g. `pinterest`) |
+| `requests` | HTTP requests (`email-extract`) |
 | `yt-dlp` | YouTube video/audio downloads |
 | `quickjs` | JS runtime for yt-dlp's challenge-solving |
-| `googlesearch-python` | Scrapes Google results for `lucky` |
 | `pillow` | Image processing (`negative`, `shrink`, `clipsave`, `background`, taskbar icon) |
 | `pillow-heif` | Reads iPhone HEIC photos (`shrink`) |
-| `pyperclip` | Clipboard read/write (`b64d`/`b64e`, `mapit`, `clipsave`) |
+| `pyperclip` | Clipboard read/write (`b64d`/`b64e`, `json-pretty`, `clipsave`) |
 | `pywin32` | Windows-only Shell/taskbar Jump List integration |
-| `xmltodict` | Parses the Pinterest RSS feed |
 
 ---
 
@@ -106,7 +104,7 @@ If the logs say challenge solving failed even after the steps above, it's time t
 
 
 ## 📖 Available Commands
-Run `hello` in your terminal to verify the installation.
+Run `stats` in your terminal to verify the installation.
 
 * [Command Reference](./cases/README.md) - Full list of available automation scripts.
 * [CHANGELOG.md](CHANGELOG.md) - what changed, and what's Breaking.
