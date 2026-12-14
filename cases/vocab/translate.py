@@ -53,8 +53,8 @@ def headword(word):
 
 
 def word_details(word):
-    """'podstatné meno, pl. die Tische'"""
-    parts = (word.get("part_of_speech"), word.get("plural") and f"pl. {word['plural']}")
+    """'A2, podstatné meno, pl. die Tische' - the CEFR level first (issue #140)."""
+    parts = (word.get("level"), word.get("part_of_speech"), word.get("plural") and f"pl. {word['plural']}")
     return ", ".join(part for part in parts if part)
 
 

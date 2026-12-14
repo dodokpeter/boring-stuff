@@ -3,13 +3,14 @@
 # Claude (issue #125) - one headless `claude -p` call that answers like a
 # dictionary: base form, article, meanings, an example. When the detected
 # language is wrong, the same call is made again with the language given
-# (issue #132).
+# (issue #132). Each word comes with its CEFR level (issue #140).
 
 import json
 import re
 import subprocess
 
-from cases.vocab.vocabulary import languages, saved_config, saved_value
+from cases.vocab.vocabulary import clean_level, languages, levels, saved_config, saved_value
+from core.configuration.settings import DEFAULT_LEVEL
 from core.configuration.user_conf import config_directory
 
 DEFAULT_DICTIONARIES = ("en", "de", "it")  # registered as vocab.dictionaries.<code>
@@ -33,6 +34,7 @@ Reply with one JSON object only - no code fences, no other text:
       "article": "the definite article of a noun, if the language has articles (der, die, il, la, l', ...), else empty",
       "plural": "the plural of a noun, with its article where the singular has one, else empty",
       "part_of_speech": "in Slovak: podstatné meno, sloveso, prídavné meno, ...",
+      "level": "the CEFR level at which learners usually meet the base form in this meaning: A1, A2, B1, B2, C1 or C2",
       "meanings": ["1 to 3 Slovak meanings, the most common first"],
       "example": "a short, natural example sentence in the text's language",
       "example_sk": "the example in Slovak"
@@ -41,7 +43,7 @@ Reply with one JSON object only - no code fences, no other text:
 }}
 
 For "word": "words" has exactly one entry, the highlighted word.
-For "sentence": "words" has the 2-3 words a B1 learner is least likely to know (may be empty).
+For "sentence": "words" has the 2-3 words a {level} learner is least likely to know (may be empty).
 
 <text>
 {text}
@@ -62,9 +64,10 @@ def english_name(code, known):
     return ENGLISH_NAMES.get(code, f"{known[code]} ({code})")
 
 
-def build_prompt(text, language=None, known=None):
+def build_prompt(text, language=None, known=None, level=DEFAULT_LEVEL):
     """The prompt for `text`: detect its language among the known ones, or
-    take `language` as given."""
+    take `language` as given. A sentence's words are picked for a learner
+    at `level`."""
     known = known or languages()
     names = [english_name(code, known) for code in known]
     listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
@@ -74,7 +77,7 @@ def build_prompt(text, language=None, known=None):
     else:
         rule = GIVEN.format(name=english_name(language, known), code=language)
         codes = f'"{language}"'
-    return PROMPT.format(names=listed, language_rule=rule, codes=codes, text=text)
+    return PROMPT.format(names=listed, language_rule=rule, codes=codes, level=level, text=text)
 
 
 class TranslationError(Exception):
@@ -154,6 +157,7 @@ def parse_reply(reply, source, language=None, known=None):
                 "article": text_of(item.get("article")),
                 "plural": text_of(item.get("plural")),
                 "part_of_speech": text_of(item.get("part_of_speech")),
+                "level": clean_level(item.get("level")),
                 "meanings": meanings[:3],
                 "example": text_of(item.get("example")),
                 "example_sk": text_of(item.get("example_sk")),
@@ -179,7 +183,8 @@ def translate(text, language=None, ask=ask_claude):
     known = languages()
     if language is not None and language not in known:
         raise TranslationError(f"'{language}' is not one of the languages in vocab.languages.")
-    reply = ask(build_prompt(source, language, known), saved_value("vocab.model"))
+    level = levels().get(language, DEFAULT_LEVEL)  # a detected language isn't known yet: B1
+    reply = ask(build_prompt(source, language, known, level), saved_value("vocab.model"))
     return parse_reply(reply, source, language, known)
 
 

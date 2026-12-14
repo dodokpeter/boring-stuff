@@ -31,6 +31,7 @@ EXPECTED_KEYS = {
     "vocab.digestTime",
     "vocab.folder",
     "vocab.languages",
+    "vocab.levels",
     "vocab.model",
     "vocab.dictionaries.en",
     "vocab.dictionaries.de",
@@ -58,6 +59,7 @@ def test_every_setting_is_complete_and_its_default_passes_its_check(entry):
         settings.COMMANDS,
         settings.HOTKEYS,
         settings.LANGUAGES,
+        settings.LEVELS,
     }
     assert entry.label and entry.description and entry.commands
     assert entry.check is not None
@@ -109,6 +111,11 @@ def test_read_falls_back_when_a_section_is_not_a_mapping_or_the_value_is_empty()
         ("daterename.format", ["%Y-%m-%d", "%Y%m%d_%H%M"], ["", "date", "%Y/%m/%d", "%H:%M"]),
         ("outlook.dropFolderName", ["emails-to-process"], ["", "a/b", "a\\b"]),
         ("policy.disabled", [[], ["yt", "summarizator"], ()], ["yt", [""], [3], ["boring-admin"]]),
+        (
+            "vocab.levels",
+            [{}, {"de": "B1", "it": "A2"}, {"fr": "C2"}],
+            [[], "B1", {"de": "b1"}, {"de": "D1"}, {"German": "B1"}],
+        ),
     ],
 )
 def test_checks(key, good, bad):

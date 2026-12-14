@@ -104,6 +104,9 @@ class Card(ctk.CTkFrame):
         if kind == registry.LANGUAGES:
             self.build_languages()
             return
+        if kind == registry.LEVELS:
+            self.build_levels()
+            return
         if kind == registry.CHOICE_OR_TEXT:
             self.field = ctk.CTkComboBox(self.control, values=list(self.entry.setting.choices), command=self.typed)
             self.field.set(self.value_text())
@@ -265,6 +268,55 @@ class Card(ctk.CTkFrame):
             if code or name:
                 value[code] = name
         self.model.set_value(self.entry.key, value)  # an empty list is shown as an error
+        self.changed()
+
+    def build_levels(self):
+        """One row per language: its code and my CEFR level in it (issue #140)."""
+        self.level_rows = []
+        self.levels_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
+        self.levels_frame.pack(fill="x")
+        for code, level in self.stored_mapping().items():
+            self.add_level_row(code, level)
+        ctk.CTkButton(self.control, text="+ Level", width=90, command=lambda: self.add_level_row("", "")).pack(
+            anchor="w", pady=(6, 0)
+        )
+
+    def add_level_row(self, code, level):
+        row = ctk.CTkFrame(self.levels_frame, fg_color="transparent")
+        row.pack(fill="x", pady=2)
+        languages = self.model.value("vocab.languages")
+        codes = [str(c) for c in languages] if isinstance(languages, dict) else []
+        code_box = ctk.CTkComboBox(row, values=codes, width=90, command=lambda _v: self.levels_changed())
+        code_box.set(code)
+        code_box.pack(side="left")
+        level_box = ctk.CTkComboBox(
+            row, values=list(registry.CEFR_LEVELS), width=90, command=lambda _v: self.levels_changed()
+        )
+        level_box.set(level)
+        level_box.pack(side="left", padx=(6, 0))
+        record = (row, code_box, level_box)
+        ctk.CTkButton(row, text="Remove", width=70, command=lambda: self.remove_level_row(record)).pack(
+            side="left", padx=(6, 0)
+        )
+        for widget in (code_box, level_box):
+            widget.bind("<KeyRelease>", lambda _e: self.levels_changed())
+        self.level_rows.append(record)
+
+    def remove_level_row(self, record):
+        record[0].destroy()
+        self.level_rows.remove(record)
+        self.levels_changed()
+
+    def levels_changed(self):
+        value = {}
+        for _row, code_box, level_box in self.level_rows:
+            code, level = code_box.get().strip(), level_box.get().strip()
+            if code or level:
+                value[code] = level.upper()
+        if value:
+            self.model.set_value(self.entry.key, value)
+        else:
+            self.model.reset(self.entry.key)  # no levels is the default: B1 everywhere
         self.changed()
 
     def command_switched(self, name):

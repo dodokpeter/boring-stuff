@@ -123,10 +123,35 @@ def test_vocabulary_languages_are_edited_in_rows(app):
     assert "language code" in app.model.error("vocab.languages")
 
 
+def test_vocabulary_levels_are_edited_in_rows(app):
+    app.select("Vocabulary")
+    card = next(c for c in cards(app) if c.entry.key == "vocab.levels")
+    assert card.level_rows == []  # the default: B1 in every language
+
+    card.add_level_row("de", "B1")
+    card.add_level_row("it", "a2")
+    card.levels_changed()
+    assert app.model.value("vocab.levels") == {"de": "B1", "it": "A2"}
+    assert app.model.error("vocab.levels") is None
+    app.save()
+    assert "de: B1" in app.model.path.read_text(encoding="utf-8")
+
+    card = next(c for c in cards(app) if c.entry.key == "vocab.levels")  # saving rebuilt the cards
+    assert [(r[1].get(), r[2].get()) for r in card.level_rows] == [("de", "B1"), ("it", "A2")]
+    card.add_level_row("fr", "D1")
+    card.levels_changed()
+    assert "not a level" in app.model.error("vocab.levels")
+
+    for record in list(card.level_rows):
+        card.remove_level_row(record)
+    assert not app.model.is_set("vocab.levels")
+
+
 @pytest.mark.parametrize(
     ("section", "key", "value"),
     [
         ("Vocabulary", "vocab.languages", ["en", "de", "fr"]),
+        ("Vocabulary", "vocab.levels", ["B1"]),
         ("Hotkeys", "hotkeys", ["clipsave"]),
     ],
 )
