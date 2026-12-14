@@ -670,7 +670,8 @@ Run command (a windowed app, no console): `translate`
   article and plural of a German or Italian noun (*der Tisch*, *pl. die
   Tische*), 1-3 Slovak meanings and an example sentence.
 - A **sentence** shows its translation and the 2-3 words in it a learner is
-  least likely to know.
+  least likely to know. Each word's card shows the sentence (with its
+  translation) and then Claude's example.
 - **Enter** adds the word to today's words (Up/Down or a click picks one
   in a sentence; a word's window then closes by itself). **B** opens it in
   an online dictionary. **Esc** closes.
@@ -689,7 +690,9 @@ marked sent). A word already waiting isn't added twice.
 Emails the words added in translate through Outlook (classic, the account
 already signed in - no password here), one email per language:
 "Slovíčka - nemčina - 8. 12. 2026", with each word's base form, article,
-meanings and the sentence it came from. A language with no new words gets no
+meanings and examples: for a word from a sentence, that sentence (the word
+in bold) and then Claude's example, each with its translation; for a word on
+its own, Claude's example. See issue #136. A language with no new words gets no
 email; with no new words at all, nothing is sent.
 
 Run command:

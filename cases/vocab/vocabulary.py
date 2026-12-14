@@ -123,6 +123,17 @@ def read_picks_keeping_everything():
     return kept
 
 
+def examples(word):
+    """The example lines of a word or a pick, as (text, Slovak) pairs: the
+    highlighted sentence it came from, then Claude's example (issue #136).
+    An empty one is left out."""
+    pairs = [
+        (word.get("context") or "", word.get("context_sk") or ""),
+        (word.get("example") or "", word.get("example_sk") or ""),
+    ]
+    return [(text.strip(), sk.strip()) for text, sk in pairs if text and text.strip()]
+
+
 # What a pick keeps of a translated word (see translator.py).
 WORD_FIELDS = (
     "language",

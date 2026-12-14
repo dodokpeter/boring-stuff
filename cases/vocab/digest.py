@@ -17,11 +17,12 @@
 
 import argparse
 import html
+import re
 import sys
 from datetime import date, datetime, time
 from pathlib import Path
 
-from cases.vocab.vocabulary import languages, mark_sent, read_picks, saved_value, unsent
+from cases.vocab.vocabulary import examples, languages, mark_sent, read_picks, saved_value, unsent
 from core.configuration.user_conf import config_directory
 from core.policy import ensure_allowed, is_allowed
 from core.stats import record_usage
@@ -50,16 +51,34 @@ def details(pick):
     return ", ".join(part for part in parts if part)
 
 
+def marked(text, word, start, end):
+    """`text` with the first `word` in it (any case) put between start and
+    end - text is already escaped for its format. A whole word wins over the
+    same letters inside a longer one ("Tisch", not "Tischler"); only without
+    a whole word is a part of one marked."""
+    if not word:
+        return text
+    found = re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE)
+    found = found or re.search(re.escape(word), text, re.IGNORECASE)
+    if not found:
+        return text
+    return f"{text[: found.start()]}{start}{found.group(0)}{end}{text[found.end() :]}"
+
+
 def render_html(language, picks, today):
     rows = []
     for pick in picks:
-        example = pick.get("context") or pick.get("example", "")
-        example_sk = pick.get("context_sk") if pick.get("context") else pick.get("example_sk", "")
+        lines = []
+        for index, (text, sk) in enumerate(examples(pick)):
+            shown = html.escape(text)
+            if index == 0 and pick.get("context"):  # the highlighted sentence: the word in bold
+                shown = marked(shown, html.escape(pick.get("word", "")), "<b>", "</b>")
+            lines.append(f"<i>{shown}</i>" + (f"<br>{html.escape(sk)}" if sk else ""))
         rows.append(
             "<tr>"
             f"<td><b>{html.escape(headword(pick))}</b><br><small>{html.escape(details(pick))}</small></td>"
             f"<td>{html.escape('; '.join(pick.get('meanings') or []))}</td>"
-            f"<td><i>{html.escape(example)}</i><br>{html.escape(example_sk or '')}</td>"
+            f"<td>{'<br><br>'.join(lines)}</td>"
             "</tr>"
         )
     cell = "border:1px solid #ccc;padding:6px;vertical-align:top"
@@ -86,10 +105,10 @@ def render_markdown(language, picks, today):
             lines.append(f"_{details(pick)}_")
         lines.append("")
         lines.append("; ".join(pick.get("meanings") or []))
-        example = pick.get("context") or pick.get("example", "")
-        example_sk = pick.get("context_sk") if pick.get("context") else pick.get("example_sk", "")
-        if example:
-            lines.extend(["", f"> {example}", f"> {example_sk or ''}".rstrip()])
+        for index, (text, sk) in enumerate(examples(pick)):
+            if index == 0 and pick.get("context"):
+                text = marked(text, pick.get("word", ""), "**", "**")
+            lines.extend(["", f"> {text}"] + ([f"> {sk}"] if sk else []))
         lines.append("")
     return "\n".join(lines)
 

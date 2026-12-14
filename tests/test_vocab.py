@@ -363,6 +363,67 @@ def test_html_is_escaped():
     assert "&lt;b&gt;x&lt;/b&gt;" in body and "<b>x</b>" not in body
 
 
+LENTO = word(
+    language="it",
+    word="lentissimo",
+    base="lento",
+    article="",
+    plural="",
+    example="Il treno è lento.",
+    example_sk="Vlak je pomalý.",
+    context="Il servizio era lentissimo.",
+    context_sk="Obsluha bola veľmi pomalá.",
+)
+
+
+def test_a_word_from_a_sentence_has_both_the_sentence_and_the_example():
+    assert vocabulary.examples(LENTO) == [
+        ("Il servizio era lentissimo.", "Obsluha bola veľmi pomalá."),
+        ("Il treno è lento.", "Vlak je pomalý."),
+    ]
+    assert vocabulary.examples(word()) == [("Der Tisch ist neu.", "Stôl je nový.")]
+    assert vocabulary.examples(word(example="", example_sk="")) == []
+
+
+def test_the_email_shows_the_sentence_first_with_the_word_marked_then_the_example():
+    body = digest.render_html("it", [LENTO], TODAY)
+    sentence = body.index("Il servizio era <b>lentissimo</b>.")
+    assert sentence < body.index("Obsluha bola veľmi pomalá.") < body.index("Il treno è lento.")
+    assert "Vlak je pomalý." in body
+
+    text = digest.render_markdown("it", [LENTO], TODAY)
+    assert (
+        "> Il servizio era **lentissimo**.\n> Obsluha bola veľmi pomalá.\n\n> Il treno è lento.\n> Vlak je pomalý."
+        in text
+    )
+
+
+def test_a_word_on_its_own_shows_only_the_example():
+    body = digest.render_html("de", [word()], TODAY)
+    assert "<i>Der Tisch ist neu.</i><br>Stôl je nový." in body
+    assert "<br><br>" not in body
+
+
+@pytest.mark.parametrize(
+    ("sentence", "marked_word", "expected"),
+    [
+        ("Der Tischler baut einen Tisch.", "Tisch", "Der Tischler baut einen <b>Tisch</b>."),
+        ("Am Bahnhof wartet die Bahn.", "Bahn", "Am Bahnhof wartet die <b>Bahn</b>."),
+        ("The grand old man ran away.", "ran", "The grand old man <b>ran</b> away."),
+        ("Era lentissimo.", "lent", "Era <b>lent</b>issimo."),  # no whole word: a part of one
+        ("Ho bevuto l'acqua.", "l'acqua", "Ho bevuto <b>l&#x27;acqua</b>."),
+    ],
+)
+def test_the_whole_word_is_marked_before_a_part_of_a_longer_one(sentence, marked_word, expected):
+    pick = word(word=marked_word, context=sentence, context_sk="x")
+    assert f"<i>{expected}</i>" in digest.render_html("de", [pick], TODAY)
+
+
+def test_a_sentence_without_the_word_in_it_is_shown_unmarked():
+    body = digest.render_html("it", [word(**{**LENTO, "word": "veloce"})], TODAY)
+    assert "<i>Il servizio era lentissimo.</i>" in body
+
+
 def test_an_elided_article_has_no_space():
     assert digest.headword({"article": "l'", "base": "acqua"}) == "l'acqua"
 

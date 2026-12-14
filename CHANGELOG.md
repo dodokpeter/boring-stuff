@@ -35,6 +35,10 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Added
+- `translate` and `vocab-digest`: a word added from a highlighted sentence
+  shows both the sentence (the word in bold in the email) and Claude's
+  example, each with its translation - before, the window showed only the
+  example and the email only the sentence. See issue #136.
 - `shrink`: a smaller copy of a photo or a video for sharing, next to the
   original (`photo.jpg` -> `photo_small.jpg`). Pictures (jpg, png, webp,
   heic) are scaled to `shrink.max_side` and saved at `shrink.jpeg_quality`;

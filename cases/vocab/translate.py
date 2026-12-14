@@ -26,7 +26,7 @@ import customtkinter as ctk
 
 from cases.gui.boring_admin import single_instance
 from cases.vocab import selection, translator
-from cases.vocab.vocabulary import add_pick, languages
+from cases.vocab.vocabulary import add_pick, examples, languages
 from core.icon import generate_icon
 from core.policy import ensure_allowed
 from core.stats import record_usage
@@ -59,12 +59,13 @@ def word_details(word):
 
 
 def word_text(word):
-    """The lines under a word's heading: meanings, then the example."""
+    """The lines under a word's heading: meanings, then the sentence it came
+    from and Claude's example."""
     lines = []
     if word.get("meanings"):
         lines.append("; ".join(word["meanings"]))
-    if word.get("example"):
-        lines.append(f"{word['example']}  -  {word.get('example_sk', '')}".rstrip(" -"))
+    for text, sk in examples(word):
+        lines.append(f"{text}  -  {sk}" if sk else text)
     return "\n".join(lines)
 
 
