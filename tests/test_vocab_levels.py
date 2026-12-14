@@ -200,7 +200,19 @@ def test_many_words_go_in_batches(monkeypatch):
 
 
 def test_the_command_runs_fill_levels(monkeypatch):
-    monkeypatch.setattr(levels, "fill_levels", lambda: 0)
+    monkeypatch.setattr(levels, "fill_levels", lambda: 7)  # no other branch exits with 7
     with pytest.raises(SystemExit) as stopped:
         digest.main(["--fill-levels"])
-    assert stopped.value.code == 0
+    assert stopped.value.code == 7
+
+
+def test_a_hung_claude_call_is_an_error_after_the_timeout(monkeypatch):
+    monkeypatch.setattr(translator, "find_claude", lambda: "claude")
+
+    def hang(*_args, **kwargs):
+        assert kwargs["timeout"] == translator.TIMEOUT
+        raise translator.subprocess.TimeoutExpired("claude", kwargs["timeout"])
+
+    monkeypatch.setattr(translator.subprocess, "run", hang)
+    with pytest.raises(translator.TranslationError, match="did not answer"):
+        translator.ask_claude("prompt", "sonnet")
