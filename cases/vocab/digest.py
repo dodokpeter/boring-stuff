@@ -53,10 +53,13 @@ def details(pick):
 
 def marked(text, word, start, end):
     """`text` with the first `word` in it (any case) put between start and
-    end - text is already escaped for its format."""
+    end - text is already escaped for its format. A whole word wins over the
+    same letters inside a longer one ("Tisch", not "Tischler"); only without
+    a whole word is a part of one marked."""
     if not word:
         return text
-    found = re.search(re.escape(word), text, re.IGNORECASE)
+    found = re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE)
+    found = found or re.search(re.escape(word), text, re.IGNORECASE)
     if not found:
         return text
     return f"{text[: found.start()]}{start}{found.group(0)}{end}{text[found.end() :]}"

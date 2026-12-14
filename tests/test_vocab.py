@@ -404,6 +404,21 @@ def test_a_word_on_its_own_shows_only_the_example():
     assert "<br><br>" not in body
 
 
+@pytest.mark.parametrize(
+    ("sentence", "marked_word", "expected"),
+    [
+        ("Der Tischler baut einen Tisch.", "Tisch", "Der Tischler baut einen <b>Tisch</b>."),
+        ("Am Bahnhof wartet die Bahn.", "Bahn", "Am Bahnhof wartet die <b>Bahn</b>."),
+        ("The grand old man ran away.", "ran", "The grand old man <b>ran</b> away."),
+        ("Era lentissimo.", "lent", "Era <b>lent</b>issimo."),  # no whole word: a part of one
+        ("Ho bevuto l'acqua.", "l'acqua", "Ho bevuto <b>l&#x27;acqua</b>."),
+    ],
+)
+def test_the_whole_word_is_marked_before_a_part_of_a_longer_one(sentence, marked_word, expected):
+    pick = word(word=marked_word, context=sentence, context_sk="x")
+    assert f"<i>{expected}</i>" in digest.render_html("de", [pick], TODAY)
+
+
 def test_a_sentence_without_the_word_in_it_is_shown_unmarked():
     body = digest.render_html("it", [word(**{**LENTO, "word": "veloce"})], TODAY)
     assert "<i>Il servizio era lentissimo.</i>" in body
