@@ -241,7 +241,7 @@ def register_jump_list(top=None):
 def uninstall():
     """Remove the registered Jump List, the pinned shortcut, the launchers
     and the generated icon. Deliberately does not touch BoringStuff.yml - removing
-    someone's actual config (Pinterest board, wallpaper folder, etc.) is a
+    someone's actual config (wallpaper folder, cloud folder, etc.) is a
     separate decision, not a side effect of removing a taskbar shortcut.
     Windows has no supported API to un-pin a taskbar icon programmatically,
     so that step stays manual."""

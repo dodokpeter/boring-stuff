@@ -25,7 +25,7 @@
 # yt -c [youtube url]
 # after a successful download, move <content-folder> to
 # <cloud.folder>/<cloud.output> - a plain local path (e.g. a Google Drive
-# for Desktop mount), same cloud.folder used by shared-drive and move-to.
+# for Desktop mount), same cloud.folder used by move-to.
 # No Google Drive API/OAuth - whatever sync client is watching that path
 # picks up the move on its own.
 #

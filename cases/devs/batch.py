@@ -35,7 +35,7 @@
 #                                   and stdout when non-empty) - nothing is
 #                                   written here for successful commands
 #
-# Configuration: uses the same cloud.folder as move-to/shared-drive/yt -c
+# Configuration: uses the same cloud.folder as move-to/yt -c
 # (core/cloud.py) - no separate config of its own.
 
 import argparse

@@ -95,9 +95,6 @@ class Card(ctk.CTkFrame):
             text = f"{self.model.value(self.entry.key)!r}  -  edit this one in the YAML file"
             ctk.CTkLabel(self.control, text=text, text_color=MUTED, anchor="w").pack(fill="x")
             return
-        if kind == registry.URL_GROUPS:
-            self.build_url_groups()
-            return
         if kind == registry.COMMANDS:
             self.build_commands()
             return
@@ -140,16 +137,6 @@ class Card(ctk.CTkFrame):
         error, and editing a row replaces the value."""
         value = self.model.value(self.entry.key)
         return value if isinstance(value, dict) else {}
-
-    def build_url_groups(self):
-        self.groups = []
-        self.groups_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
-        self.groups_frame.pack(fill="x")
-        for name, urls in self.stored_mapping().items():
-            self.add_group_row(name, urls)
-        ctk.CTkButton(self.control, text="+ Group", width=90, command=lambda: self.add_group_row("", [])).pack(
-            anchor="w", pady=(6, 0)
-        )
 
     def build_commands(self):
         """One switch per installed command - on means allowed on this
@@ -282,39 +269,6 @@ class Card(ctk.CTkFrame):
 
     def command_switched(self, name):
         self.model.set_command_allowed(name, bool(self.switches[name].get()))
-        self.changed()
-
-    def add_group_row(self, name, urls):
-        row = ctk.CTkFrame(self.groups_frame, fg_color="transparent")
-        row.pack(fill="x", pady=3)
-        name_entry = ctk.CTkEntry(row, width=110, placeholder_text="group")
-        if name:
-            name_entry.insert(0, name)
-        name_entry.pack(side="left", anchor="n")
-        box = ctk.CTkTextbox(row, height=max(56, 20 * len(urls) + 12), wrap="none")
-        box.insert("1.0", "\n".join(urls))
-        box.pack(side="left", fill="x", expand=True, padx=(6, 0))
-        record = (row, name_entry, box)
-        ctk.CTkButton(row, text="Remove", width=70, command=lambda: self.remove_group_row(record)).pack(
-            side="left", anchor="n", padx=(6, 0)
-        )
-        for widget in (name_entry, box):
-            widget.bind("<KeyRelease>", lambda _e: self.groups_changed())
-        self.groups.append(record)
-
-    def remove_group_row(self, record):
-        record[0].destroy()
-        self.groups.remove(record)
-        self.groups_changed()
-
-    def groups_changed(self):
-        value = {}
-        for _row, name_entry, box in self.groups:
-            urls = [line.strip() for line in box.get("1.0", "end-1c").splitlines() if line.strip()]
-            name = name_entry.get().strip()
-            if name or urls:
-                value[name] = urls
-        self.model.set_value(self.entry.key, value)
         self.changed()
 
     # --- events ---

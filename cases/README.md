@@ -228,7 +228,7 @@ always appended to):
                                        (timestamp, command, exit code, stderr,
                                        and stdout when non-empty)
 
-Uses the same `cloud.folder` config as `move-to`/`shared-drive`/`yt -c` (see
+Uses the same `cloud.folder` config as `move-to`/`yt -c` (see
 "Add Boring Stuff to the File Explorer right-click menu" above) - no
 separate config of its own.
 
@@ -307,7 +307,7 @@ run `config-backup --restore --from <old computer>`.
 To back up every night, add a `config-backup` line to
 `<cloud.folder>/toProcess.txt` and schedule `batch` (see above).
 
-Configuration: the same `cloud.folder` as `move-to` / `shared-drive` / `yt -c`.
+Configuration: the same `cloud.folder` as `move-to` / `yt -c`.
 
 #### Json-pretty
 Pretty-print (or minify) the clipboard's JSON text, in place - result goes
@@ -525,8 +525,8 @@ open window to the front. An error that stops it is shown in a message box.
   the settings registry (`core/configuration/settings.py`): each setting
   shows its label, key, description, the commands that use it and a control
   for its type - a folder gets **Browse...**, a number **-**/**+**, a URL
-  **Open**, a date format a live file-name preview, `openwebs` one row per
-  group, the summary language a list (document/slovak/english/czech/german)
+  **Open**, a date format a live file-name preview, the hotkeys and the
+  vocabulary languages one row each, the summary language a list (document/slovak/english/czech/german)
   that also takes any other language.
 - A setting that isn't in the file shows its default and is tagged
   `default`; **Reset to default** removes the key from the file again.
@@ -583,18 +583,6 @@ an action on something older, pick it in your clipboard manager first
 The actions are registered in `core/text_actions.py`; a command that takes
 text and gives text back gets an entry there, and its own command keeps
 working on the clipboard as before.
-
-### cases/maps
-
-#### Mapit
-Open google map with specific address:
-- default is taken from clipboard
-- from argument of the command
-
-Run command:
-
-    mapit  (takes address from clipboard)
-    mapit Bratislava
 
 ### cases/pictures
 
@@ -766,18 +754,6 @@ Also available as "Join files (joinfiles)" in the File Explorer
 right-click menu on folders - e.g. on the `<name> - parts` folder
 `splitfiles` writes, to put a split file back together.
 
-#### Lucky
-Open several (default is 4) page in default browser from googling
-
-Run command:
-
-    lucky tips for developers
-    lucky -n3 tips for developers
-
-Parameters:
-
-**-n3** - number of pages opened in browser
-
 #### Mp4to3
 Extract mp3 audio from an .mp4 file, or every .mp4 file already sitting in
 a folder (doesn't download anything itself - see `yt -a` for downloading +
@@ -790,37 +766,6 @@ Run command:
 
 Also available from the File Explorer right-click menu on `.mp4` files
 (see "Add Boring Stuff to the File Explorer right-click menu" above).
-
-#### Openwebs
-Open a batch of your usual sites in the browser, grouped by tag.
-
-Run command:
-
-    openwebs           (opens all groups)
-    openwebs init      (mail/calendar/translate)
-    openwebs s         (social sites)
-    openwebs n         (news sites)
-    openwebs s n       (multiple groups at once)
-
-Groups default to `init`/`s`/`n` above, but can be fully replaced via
-config (in `~/.boring-stuff/BoringStuff.yml`) - each key becomes a tag:
-
-    openwebs:
-      work:
-        - https://mail.example.com
-        - https://tickets.example.com
-
-#### Pinterest
-Open random picture from pinteres board
-
-Run command:
-
-    pinterest
-
-Configuration (in `~/.boring-stuff/BoringStuff.yml`):
-
-    pinterest:
-      randomBoard: https://pinterest.com/username/board.rss
 
 #### Yt
 Download a YouTube video (or playlist) into `~/.boring-stuff/output`. Every
@@ -886,7 +831,7 @@ Also available from the File Explorer right-click menu on `.mp4` and
 above).
 
 Configuration (in `~/.boring-stuff/BoringStuff.yml`) - optional
-preferences, like `openwebs`'s groups: a missing key just falls back to
+preferences: a missing key just falls back to
 30 minutes / 10 pages rather than being prompted for:
 
     splitfiles:
@@ -1065,24 +1010,5 @@ default (a real external path); `cloud.share`/`cloud.output` default to
       share: share
       output: output
 
-#### Shared-drive
-Make sure the configured cloud "share" folder exists, creating it if it
-isn't there yet. Works as a plain filesystem path - no Google API or OAuth
-setup needed, since the desktop sync client already mounts the folder as a
-real directory. Uses the same `cloud.folder`/`cloud.share` config as
-`move-to` above - first prompted value only needs to be entered once.
 
-Run command:
 
-    shared-drive
-
-### scripts
-
-#### Hello
-Run command:
-
-    hello
-
-to ensure that scrips can be run from CMD. Also saves your name/surname/age
-into `~/.boring-stuff/BoringStuff.yml` - the same config file every other
-script reads from.

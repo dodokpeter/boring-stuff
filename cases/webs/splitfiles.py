@@ -47,8 +47,8 @@ DEFAULT_PDF_PAGES = setting("splitfiles.pdf_pages_per_part").default
 
 
 def load_splitfiles_setting(key):
-    """splitfiles.* settings are optional preferences (like openwebs's
-    groups) - a missing key just falls back to its default instead of being
+    """splitfiles.* settings are optional preferences (like
+    daterename's format) - a missing key just falls back to its default instead of being
     prompted for and persisted."""
     return read(load_config(None), key)
 

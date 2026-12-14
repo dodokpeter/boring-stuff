@@ -25,9 +25,8 @@ me:
   tags:
   - a
   - b
-openwebs:
-  w:
-  - https://a.example
+hotkeys:
+  clipsave: ^!s
 """
 
 
@@ -54,7 +53,7 @@ def saved(model):
 def test_every_registry_setting_has_an_entry_and_unknown_keys_go_to_other(model):
     keys = {entry.key for entry in model.entries}
 
-    assert {"cloud.folder", "summarizator.maxParts", "openwebs"} <= keys
+    assert {"cloud.folder", "summarizator.maxParts", "hotkeys"} <= keys
     assert [e.key for e in model.section_entries(OTHER)] == ["app", "me.name", "me.tags"]
     assert model.sections()[0] == "Cloud"
     assert model.sections()[-1] == OTHER
@@ -163,17 +162,6 @@ def test_reset_removes_the_key_its_note_and_an_emptied_section(model):
     assert "Slovak for work" not in text
     assert "bigger books" not in text
     assert model.value("summarizator.language") == "document"
-
-
-def test_url_groups(model):
-    model.set_value("openwebs", {"w": ["https://a.example", "https://b.example"], "news": ["https://n.example"]})
-
-    text = saved(model)
-    assert "- https://b.example" in text
-    assert "news:\n  - https://n.example" in text
-
-    model.set_value("openwebs", {"": ["https://a.example"]})
-    assert model.error("openwebs") == "A group has no name."
 
 
 def test_the_previous_file_is_kept_as_bak(model, path):

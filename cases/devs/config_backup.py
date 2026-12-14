@@ -22,7 +22,7 @@
 #
 # Runs nightly if you put `config-backup` in <cloud.folder>/toProcess.txt
 # (see batch / batch-schedule). Configuration: the same cloud.folder as
-# move-to/shared-drive/yt -c (core/cloud.py).
+# move-to/yt -c (core/cloud.py).
 
 import argparse
 import os

@@ -34,8 +34,6 @@ SECTION_TITLES = {
     "shrink": "Shrink",
     "outlook": "Outlook",
     "batch": "Batch",
-    "pinterest": "Pinterest",
-    "openwebs": "Open webs",
     "policy": "Commands",
     "hotkeys": "Hotkeys",
     "me": "Me",
@@ -224,7 +222,7 @@ class ConfigModel:
         registered = [s.path for s in registry.SETTINGS]
         for path, value in walk_leaves(self.data):
             if any(path[: len(known)] == known for known in registered):
-                continue  # a registered key, or inside one (a group of openwebs, a hotkey)
+                continue  # a registered key, or inside one (a hotkey, a language)
             kind = registry.NUMBER if isinstance(value, int) and not isinstance(value, bool) else registry.TEXT
             if isinstance(value, (list, bool)) or value is None:
                 kind = "readonly"

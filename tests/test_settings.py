@@ -25,8 +25,6 @@ EXPECTED_KEYS = {
     "shrink.jpeg_quality",
     "outlook.dropFolderName",
     "batch.scheduleTime",
-    "pinterest.randomBoard",
-    "openwebs",
     "policy.disabled",
     "hotkeys",
     "me.vocab-summary-email",
@@ -57,7 +55,6 @@ def test_every_setting_is_complete_and_its_default_passes_its_check(entry):
         settings.URL,
         settings.TIME,
         settings.DATE_FORMAT,
-        settings.URL_GROUPS,
         settings.COMMANDS,
         settings.HOTKEYS,
         settings.LANGUAGES,
@@ -72,7 +69,6 @@ def test_required_settings():
     assert {s.key for s in settings.SETTINGS if s.required} == {
         "cloud.folder",
         "wallpaper.directory",
-        "pinterest.randomBoard",
     }
 
 
@@ -112,8 +108,6 @@ def test_read_falls_back_when_a_section_is_not_a_mapping_or_the_value_is_empty()
         ("batch.scheduleTime", ["03:00:00", "23:59:00"], ["3:00:00", "03:00:30", "24:00:00", 300]),
         ("daterename.format", ["%Y-%m-%d", "%Y%m%d_%H%M"], ["", "date", "%Y/%m/%d", "%H:%M"]),
         ("outlook.dropFolderName", ["emails-to-process"], ["", "a/b", "a\\b"]),
-        ("pinterest.randomBoard", ["https://x.example/feed.rss", "http://a.b"], ["x.example", "ftp://a", ""]),
-        ("openwebs", [{"a": ["https://a.example"]}], [{}, {"a": []}, {"a": ["nope"]}, ["https://a"]]),
         ("policy.disabled", [[], ["yt", "summarizator"], ()], ["yt", [""], [3], ["boring-admin"]]),
     ],
 )
@@ -145,21 +139,18 @@ def test_folder_checks(tmp_path):
 CONFIG_READERS = {"load_config", "load_config_value"}
 
 # Modules that load the whole config and pick keys with settings.read() - read()
-# itself refuses unknown keys. scripts/hello.py is the one reviewed exception:
-# it writes the user's own "me" section, which Boring admin shows under Other.
+# itself refuses unknown keys.
 REVIEWED_LOAD_CONFIG = {
     "cases/devs/hotkeys/setup_hotkeys.py",
     "cases/devs/summarizator.py",
     "cases/pictures/shrink.py",
-    "cases/webs/openwebs.py",
     "cases/webs/splitfiles.py",
     "cases/wins/daterename.py",
-    "scripts/hello.py",
 }
 
 
 def python_files():
-    for folder in ("cases", "core", "scripts"):
+    for folder in ("cases", "core"):
         for path in (REPO / folder).rglob("*.py"):
             if "core/configuration" not in path.as_posix():
                 yield path

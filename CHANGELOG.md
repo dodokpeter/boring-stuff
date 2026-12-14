@@ -18,6 +18,22 @@ not backfilled here.
 ## [Unreleased]
 
 ### Breaking
+- `hello` removed: it was a demo command. Check an installation with `stats`
+  instead. The top-level `scripts/` package is gone with it. See issue #108.
+- `lucky` removed - use a browser search or bookmarks instead (issue #108).
+  The `googlesearch-python` dependency is gone with it.
+- `openwebs` removed - use browser bookmark folders ("Open all") instead
+  (issue #108). The `openwebs` setting and its editor in Boring admin are
+  gone; an `openwebs:` section left in `BoringStuff.yml` shows under Other.
+- `mapit` removed (issue #108).
+- `pinterest` removed (issue #108). The `pinterest.randomBoard` setting and
+  the `xmltodict` dependency are gone; a `pinterest:` section left in
+  `BoringStuff.yml` shows under Other in Boring admin.
+- `shared-drive` removed - `move-to -s` creates the share folder when it
+  moves something there (issue #108).
+- None of these were in the taskbar Jump List or the Explorer menu, so no
+  setup needs re-running. After upgrading, run `uv sync`, which also
+  removes their `.exe` files.
 - The taskbar Jump List and the Explorer menu start `.bat` launchers that
   setup now writes to `~\.boring-stuff\wrappers` - the ones in
   `cases/devs/taskbar/` and `cases/devs/explorer_menu/` are gone. **After

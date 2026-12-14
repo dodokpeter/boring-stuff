@@ -38,8 +38,8 @@ def test_installed_commands_lists_console_and_windowed_commands_but_not_noop():
 
 
 def test_command_description_is_the_first_sentence_of_the_module_comment():
-    assert policy.command_description("cases.webs.openwebs:main") == (
-        "Open a batch of your usual sites in the browser, grouped by tag."
+    assert policy.command_description("cases.wins.clipsave:main") == (
+        "Save clipboard content to a timestamped file/copy in your Downloads folder."
     )
     assert policy.command_description("no.such.module:main") == ""
 
@@ -64,7 +64,7 @@ def test_listed_commands_are_disabled(isolated_usage_stats):
 
     assert policy.disabled_commands() == {"yt", "summarizator"}
     assert not policy.is_allowed("yt")
-    assert policy.is_allowed("lucky")
+    assert policy.is_allowed("clipsave")
 
 
 def test_boring_admin_can_never_be_disabled(isolated_usage_stats):
@@ -109,16 +109,16 @@ def test_a_disabled_windowed_app_shows_a_message_box(isolated_usage_stats, monke
 
 
 def test_a_disabled_command_does_nothing_and_records_no_usage(isolated_usage_stats, monkeypatch, capsys):
-    from cases.webs import lucky
+    from cases.pictures import negative
 
-    write_config(isolated_usage_stats, "policy:\n  disabled:\n  - lucky\n")
-    monkeypatch.setattr(lucky, "search", lambda *a, **k: pytest.fail("a disabled command ran"), raising=False)
+    write_config(isolated_usage_stats, "policy:\n  disabled:\n  - negative\n")
+    monkeypatch.setattr(negative, "invert_one", lambda *a, **k: pytest.fail("a disabled command ran"))
 
     with pytest.raises(SystemExit) as stopped:
-        lucky.main(["anything"])
+        negative.main(["anything"])
 
     assert stopped.value.code == 1
-    assert "lucky: not allowed to run on this device" in capsys.readouterr().err
+    assert "negative: not allowed to run on this device" in capsys.readouterr().err
     assert usage_lines(isolated_usage_stats) == []
 
 
