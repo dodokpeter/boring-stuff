@@ -526,7 +526,7 @@ open window to the front. An error that stops it is shown in a message box.
   shows its label, key, description, the commands that use it and a control
   for its type - a folder gets **Browse...**, a number **-**/**+**, a URL
   **Open**, a date format a live file-name preview, the hotkeys and the
-  vocabulary languages one row each, the summary language a list (document/slovak/english/czech/german)
+  vocabulary languages and levels one row each, the summary language a list (document/slovak/english/czech/german)
   that also takes any other language.
 - A setting that isn't in the file shows its default and is tagged
   `default`; **Reset to default** removes the key from the file again.
@@ -657,8 +657,8 @@ Run command (a windowed app, no console): `translate`
 - A **word** (up to 3 words) shows its base form (*ging* -> *gehen*), the
   article and plural of a German or Italian noun (*der Tisch*, *pl. die
   Tische*), 1-3 Slovak meanings and an example sentence.
-- A **sentence** shows its translation and the 2-3 words in it a learner is
-  least likely to know. Each word's card shows the sentence (with its
+- A **sentence** shows its translation and the 2-3 words in it a learner at
+  your level in that language (`vocab.levels`) is least likely to know. Each word's card shows the sentence (with its
   translation) and then Claude's example.
 - **Enter** adds the word to today's words (Up/Down or a click picks one
   in a sentence; a word's window then closes by itself). **B** opens it in
@@ -668,6 +668,8 @@ Run command (a windowed app, no console): `translate`
   and the text is translated again in that language, and **Enter** adds the
   word under it - so it goes into the right email. Text in none of your
   languages is translated too; pick its language to add it. See issue #132.
+- Each word shows its CEFR level (A1-C2), Claude's estimate, before its part
+  of speech: "B1, podstatné meno". See issue #140.
 - Claude (`claude -p`, no tools) answers in about 5 seconds - mostly starting
   Claude Code.
 
@@ -683,10 +685,20 @@ in bold) and then Claude's example, each with its translation; for a word on
 its own, Claude's example. See issue #136. A language with no new words gets no
 email; with no new words at all, nothing is sent.
 
+Each email puts the words at your level in that language (`vocab.levels`,
+B1 where none is set) and one level above first, then the others by how far
+they are from it, the easier one first; words without a level come last.
+Nothing is left out. Each word shows its level. See issue #140.
+
 Run command:
 
     vocab-digest          (what is waiting, and whether the morning task is set up)
     vocab-digest --now    (send now)
+    vocab-digest --fill-levels   (ask Claude for the level of words saved without one)
+
+`--fill-levels` asks Claude once per language (per 100 words) for the words
+saved before words came with a level, sent ones too, and prints how many got
+one. A word Claude gives no usable level stays without one; run it again.
 
 Each morning, once set up:
 
@@ -717,6 +729,9 @@ Configuration (in `~/.boring-stuff/BoringStuff.yml`, or Boring admin ->
         en: angličtina
         de: nemčina
         it: taliančina
+      levels:               # code: your CEFR level (A1-C2); a language not listed is B1
+        de: B1
+        it: A2
       dictionaries:         # {word} = the base form
         en: https://dictionary.cambridge.org/dictionary/english/{word}
         de: https://www.dict.cc/?s={word}

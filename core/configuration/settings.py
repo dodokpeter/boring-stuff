@@ -22,6 +22,7 @@ DATE_FORMAT = "date_format"
 COMMANDS = "commands"
 HOTKEYS = "hotkeys"
 LANGUAGES = "languages"
+LEVELS = "levels"
 
 
 # --- checks: each raises ValueError with a message for the user ----------------
@@ -132,6 +133,22 @@ def check_languages(value):
             raise ValueError(f"'{code}' is not a language code such as en, de or it (two or three small letters).")
         if not isinstance(name, str) or not name.strip():
             raise ValueError(f"Language '{code}' has no name.")
+
+
+CEFR_LEVELS = ("A1", "A2", "B1", "B2", "C1", "C2")
+DEFAULT_LEVEL = "B1"  # a language with no level in vocab.levels
+
+
+def check_levels(value):
+    """Language code -> CEFR level (issue #140). Empty: every language is
+    B1. A code that isn't in vocab.languages is ignored where it's read."""
+    if not isinstance(value, dict):
+        raise ValueError("Expected language codes, each with a level such as de: B1.")
+    for code, level in value.items():
+        if not isinstance(code, str) or not LANGUAGE_CODE.match(code.strip()):
+            raise ValueError(f"'{code}' is not a language code such as en, de or it (two or three small letters).")
+        if level not in CEFR_LEVELS:
+            raise ValueError(f"Language '{code}': '{level}' is not a level - use one of {', '.join(CEFR_LEVELS)}.")
 
 
 ALWAYS_ALLOWED_COMMAND = "boring-admin"  # the way back - see core/policy.py
@@ -422,6 +439,17 @@ VOCAB_SETTINGS = (
         "Add vocab.dictionaries.<code> in the YAML file for a new language's Dictionary button.",
         ("translate", "vocab-digest"),
         check_languages,
+    ),
+    Setting(
+        "vocab.levels",
+        LEVELS,
+        {},
+        "Vocabulary levels",
+        "Your CEFR level (A1-C2) in each language, as code: level (de: B1). vocab-digest puts the words "
+        "at your level and one above first; translate picks a sentence's unknown words for it. "
+        "A language with no level is B1.",
+        ("translate", "vocab-digest"),
+        check_levels,
     ),
     Setting(
         "vocab.model",

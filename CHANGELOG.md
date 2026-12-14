@@ -58,6 +58,13 @@ not backfilled here.
   2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
 
 ### Added
+- Vocabulary levels: each word translate adds carries its CEFR level
+  (A1-C2, Claude's estimate), shown on the card and in the email. A new
+  setting `vocab.levels` keeps your level per language (B1 by default),
+  editable in Boring admin. vocab-digest puts the words at your level and
+  one above first, and translate picks a sentence's unknown words for your
+  level. `vocab-digest --fill-levels` gives the words saved before a level.
+  See issue #140.
 - `translate` and `vocab-digest`: a word added from a highlighted sentence
   shows both the sentence (the word in bold in the email) and Claude's
   example, each with its translation - before, the window showed only the

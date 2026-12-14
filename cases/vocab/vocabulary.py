@@ -6,7 +6,14 @@ import json
 import uuid
 from datetime import datetime
 
-from core.configuration.settings import DEFAULT_LANGUAGES, check_languages, read
+from core.configuration.settings import (
+    CEFR_LEVELS,
+    DEFAULT_LANGUAGES,
+    DEFAULT_LEVEL,
+    check_languages,
+    check_levels,
+    read,
+)
 from core.configuration.user_conf import DEFAULT_CONFIG_NAME, config_directory, write_atomically, yaml_handler
 
 FILE_NAME = "vocabulary.jsonl"
@@ -37,6 +44,24 @@ def languages():
     except ValueError:
         return dict(DEFAULT_LANGUAGES)
     return {str(code).strip(): str(name).strip() for code, name in value.items()}
+
+
+def levels():
+    """My CEFR level in each language worked with (issue #140): code ->
+    level, B1 where vocab.levels gives none or isn't valid."""
+    value = saved_value("vocab.levels")
+    try:
+        check_levels(value)
+    except ValueError:
+        value = {}
+    given = {str(code).strip(): level for code, level in value.items()}
+    return {code: given.get(code, DEFAULT_LEVEL) for code in languages()}
+
+
+def clean_level(value):
+    """'B1' for a CEFR level in any case or spacing, else '' (unknown)."""
+    level = value.strip().upper() if isinstance(value, str) else ""
+    return level if level in CEFR_LEVELS else ""
 
 
 def vocabulary_path():
@@ -108,6 +133,16 @@ def mark_sent(ids, now=None):
     write_picks(picks)
 
 
+def set_levels(found):
+    """Give the picks in `found` (id -> level) their level, keeping the
+    rest of the file as it is."""
+    picks = read_picks_keeping_everything()
+    for pick in picks:
+        if isinstance(pick, dict) and pick.get("id") in found:
+            pick["level"] = found[pick["id"]]
+    write_picks(picks)
+
+
 def read_picks_keeping_everything():
     """Like read_picks(), but keeps every valid JSON line, so rewriting the
     file loses nothing it didn't understand."""
@@ -142,6 +177,7 @@ WORD_FIELDS = (
     "article",
     "plural",
     "part_of_speech",
+    "level",
     "meanings",
     "example",
     "example_sk",

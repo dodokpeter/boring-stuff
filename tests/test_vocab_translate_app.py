@@ -6,7 +6,7 @@ import pytest
 tkinter = pytest.importorskip("tkinter")
 ctk = pytest.importorskip("customtkinter")
 
-from cases.vocab.translate import TranslateApp, word_text  # noqa: E402
+from cases.vocab.translate import TranslateApp, word_details, word_text  # noqa: E402
 
 TISCH = {
     "language": "de",
@@ -144,3 +144,9 @@ def test_the_word_card_text():
     assert word_text(TISCH) == "stôl\nDer Tisch.  -  Stôl."
     from_sentence = {**TISCH, "context": "Der Tisch ist alt.", "context_sk": "Stôl je starý."}
     assert word_text(from_sentence) == "stôl\nDer Tisch ist alt.  -  Stôl je starý.\nDer Tisch.  -  Stôl."
+
+
+def test_the_card_shows_the_level_first():
+    word = {**TISCH, "level": "A1", "part_of_speech": "podstatné meno", "plural": "die Tische"}
+    assert word_details(word) == "A1, podstatné meno, pl. die Tische"
+    assert word_details(TISCH) == ""

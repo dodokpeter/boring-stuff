@@ -6,6 +6,7 @@
 #
 # vocab-digest          show what is waiting and whether the morning task is set up
 # vocab-digest --now    send it now
+# vocab-digest --fill-levels   ask Claude for the CEFR level of words saved without one
 #
 # Each morning Windows Task Scheduler runs it (set up by boring-setup vocab,
 # see schedule.py), and again on every logon and unlock: those runs do
@@ -13,7 +14,8 @@
 # words go out once a day even when the PC slept through the morning. Sent
 # picks are marked sent; a pick whose email failed waits for the next run,
 # and the day's run counts as finished only when nothing failed. Optionally each email is also saved as a .md file
-# in vocab.folder.
+# in vocab.folder. Each email lists the words at my level in that language
+# (vocab.levels) and one above first (issue #140).
 
 import argparse
 import html
@@ -22,7 +24,8 @@ import sys
 from datetime import date, datetime, time
 from pathlib import Path
 
-from cases.vocab.vocabulary import examples, languages, mark_sent, read_picks, saved_value, unsent
+from cases.vocab.levels import ordered
+from cases.vocab.vocabulary import examples, languages, levels, mark_sent, read_picks, saved_value, unsent
 from core.configuration.user_conf import config_directory
 from core.policy import ensure_allowed, is_allowed
 from core.stats import record_usage
@@ -45,7 +48,7 @@ def headword(pick):
 
 
 def details(pick):
-    parts = [pick.get("part_of_speech", "")]
+    parts = [pick.get("level", ""), pick.get("part_of_speech", "")]
     if pick.get("plural"):
         parts.append(f"pl. {pick['plural']}")
     return ", ".join(part for part in parts if part)
@@ -63,6 +66,11 @@ def marked(text, word, start, end):
     if not found:
         return text
     return f"{text[: found.start()]}{start}{found.group(0)}{end}{text[found.end() :]}"
+
+
+def intro(language, picks):
+    """'3 slová, tvoj level B1' - the words at it and one above come first."""
+    return f"{len(picks)} {words_label(len(picks))}, tvoj level {levels()[language]}"
 
 
 def render_html(language, picks, today):
@@ -86,7 +94,7 @@ def render_html(language, picks, today):
     return (
         '<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px">'
         f"<h2>{html.escape(subject(language, today))}</h2>"
-        f"<p>{len(picks)} {words_label(len(picks))}</p>"
+        f"<p>{html.escape(intro(language, picks))}</p>"
         '<table style="border-collapse:collapse">'
         f'<tr><th style="{cell}">Slovo</th><th style="{cell}">Význam</th><th style="{cell}">Veta</th></tr>'
         f"{table}</table></div>"
@@ -98,7 +106,7 @@ def words_label(count):
 
 
 def render_markdown(language, picks, today):
-    lines = [f"# {subject(language, today)}", ""]
+    lines = [f"# {subject(language, today)}", "", intro(language, picks), ""]
     for pick in picks:
         lines.append(f"## {headword(pick)}")
         if details(pick):
@@ -169,6 +177,7 @@ def send_digest(today=None, send=send_with_outlook, log=print):
         picks = [pick for pick in waiting if pick["language"] == language]
         if not picks:
             continue
+        picks = ordered(picks, levels()[language])
         title = subject(language, today)
         try:
             if email:
@@ -258,6 +267,9 @@ def main(argv=None):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--now", action="store_true", help="send the waiting words now")
     group.add_argument("--run", action="store_true", help=argparse.SUPPRESS)  # what the morning task runs
+    group.add_argument(
+        "--fill-levels", action="store_true", help="ask Claude for the CEFR level of the words saved without one"
+    )
     args = parser.parse_args(argv)
 
     if args.run:  # no console here - nothing may prompt or print
@@ -269,6 +281,10 @@ def main(argv=None):
     record_usage("vocab-digest")
     if args.now:
         sys.exit(send_digest())
+    if args.fill_levels:
+        from cases.vocab.levels import fill_levels
+
+        sys.exit(fill_levels())
     status()
 
 
