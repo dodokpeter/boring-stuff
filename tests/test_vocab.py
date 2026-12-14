@@ -363,6 +363,52 @@ def test_html_is_escaped():
     assert "&lt;b&gt;x&lt;/b&gt;" in body and "<b>x</b>" not in body
 
 
+LENTO = word(
+    language="it",
+    word="lentissimo",
+    base="lento",
+    article="",
+    plural="",
+    example="Il treno è lento.",
+    example_sk="Vlak je pomalý.",
+    context="Il servizio era lentissimo.",
+    context_sk="Obsluha bola veľmi pomalá.",
+)
+
+
+def test_a_word_from_a_sentence_has_both_the_sentence_and_the_example():
+    assert vocabulary.examples(LENTO) == [
+        ("Il servizio era lentissimo.", "Obsluha bola veľmi pomalá."),
+        ("Il treno è lento.", "Vlak je pomalý."),
+    ]
+    assert vocabulary.examples(word()) == [("Der Tisch ist neu.", "Stôl je nový.")]
+    assert vocabulary.examples(word(example="", example_sk="")) == []
+
+
+def test_the_email_shows_the_sentence_first_with_the_word_marked_then_the_example():
+    body = digest.render_html("it", [LENTO], TODAY)
+    sentence = body.index("Il servizio era <b>lentissimo</b>.")
+    assert sentence < body.index("Obsluha bola veľmi pomalá.") < body.index("Il treno è lento.")
+    assert "Vlak je pomalý." in body
+
+    text = digest.render_markdown("it", [LENTO], TODAY)
+    assert (
+        "> Il servizio era **lentissimo**.\n> Obsluha bola veľmi pomalá.\n\n> Il treno è lento.\n> Vlak je pomalý."
+        in text
+    )
+
+
+def test_a_word_on_its_own_shows_only_the_example():
+    body = digest.render_html("de", [word()], TODAY)
+    assert "<i>Der Tisch ist neu.</i><br>Stôl je nový." in body
+    assert "<br><br>" not in body
+
+
+def test_a_sentence_without_the_word_in_it_is_shown_unmarked():
+    body = digest.render_html("it", [word(**{**LENTO, "word": "veloce"})], TODAY)
+    assert "<i>Il servizio era lentissimo.</i>" in body
+
+
 def test_an_elided_article_has_no_space():
     assert digest.headword({"article": "l'", "base": "acqua"}) == "l'acqua"
 

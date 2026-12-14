@@ -142,3 +142,5 @@ def test_picking_the_shown_language_again_does_nothing(open_app):
 
 def test_the_word_card_text():
     assert word_text(TISCH) == "stôl\nDer Tisch.  -  Stôl."
+    from_sentence = {**TISCH, "context": "Der Tisch ist alt.", "context_sk": "Stôl je starý."}
+    assert word_text(from_sentence) == "stôl\nDer Tisch ist alt.  -  Stôl je starý.\nDer Tisch.  -  Stôl."
