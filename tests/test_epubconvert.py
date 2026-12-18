@@ -111,19 +111,76 @@ def test_a_drm_book_says_so(book, monkeypatch, capsys):
 
 
 def test_without_calibre_it_says_how_to_install_it(book, monkeypatch, capsys):
-    monkeypatch.setattr(epubconvert.shutil, "which", lambda _name: None)
+    monkeypatch.setenv("PATH", "")
     monkeypatch.setattr(epubconvert, "CALIBRE_PATH", book.parent / "nowhere.exe")
 
     assert epubconvert.main(["--pdf", str(book)]) == 1
     assert "winget install calibre.calibre" in capsys.readouterr().out
 
 
-def test_calibre_is_found_in_its_install_folder_when_not_on_path(tmp_path, monkeypatch):
-    exe = tmp_path / "ebook-convert.exe"
+def test_calibre_is_found_in_its_install_folder_first(tmp_path, monkeypatch):
+    exe = tmp_path / "Calibre2" / "ebook-convert.exe"
+    exe.parent.mkdir()
     exe.write_bytes(b"")
-    monkeypatch.setattr(epubconvert.shutil, "which", lambda _name: None)
+    on_path = tmp_path / "bin"
+    on_path.mkdir()
+    (on_path / epubconvert.EXECUTABLE).write_bytes(b"")
+    monkeypatch.setenv("PATH", str(on_path))
     monkeypatch.setattr(epubconvert, "CALIBRE_PATH", exe)
     assert epubconvert.find_ebook_convert() == str(exe)
+
+
+def test_calibre_on_path_is_found_when_not_in_its_install_folder(tmp_path, monkeypatch):
+    on_path = tmp_path / "bin"
+    on_path.mkdir()
+    (on_path / epubconvert.EXECUTABLE).write_bytes(b"")
+    monkeypatch.setenv("PATH", str(on_path))
+    monkeypatch.setattr(epubconvert, "CALIBRE_PATH", tmp_path / "nowhere.exe")
+    assert epubconvert.find_ebook_convert() == str(on_path / epubconvert.EXECUTABLE)
+
+
+@pytest.mark.parametrize("planted", ["ebook-convert.cmd", "ebook-convert.bat", "EXECUTABLE"])
+@pytest.mark.parametrize("path_entry", ["", ".", "CWD"])
+def test_a_program_planted_next_to_the_book_is_never_run(tmp_path, monkeypatch, planted, path_entry):
+    """Explorer starts the command in the book's folder - nothing there counts."""
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / (epubconvert.EXECUTABLE if planted == "EXECUTABLE" else planted)).write_bytes(b"")
+    monkeypatch.setenv("PATH", str(tmp_path) if path_entry == "CWD" else path_entry)
+    monkeypatch.setattr(epubconvert, "CALIBRE_PATH", tmp_path / "nowhere" / "ebook-convert.exe")
+    with pytest.raises(epubconvert.ConversionError, match="winget install"):
+        epubconvert.find_ebook_convert()
+
+
+def test_a_file_that_cannot_be_saved_is_reported_and_the_next_book_still_converted(
+    tmp_path, calibre, monkeypatch, capsys
+):
+    first, second = tmp_path / "Prva.epub", tmp_path / "Druha.epub"
+    first.write_bytes(b"epub")
+    second.write_bytes(b"epub")
+    real_move = epubconvert.shutil.move
+
+    def move(source, target):
+        if Path(target).stem == "Prva":
+            raise PermissionError("Access is denied")
+        return real_move(source, target)
+
+    monkeypatch.setattr(epubconvert.shutil, "move", move)
+
+    assert epubconvert.main(["--pdf", str(first), str(second)]) == 1
+    out = capsys.readouterr().out
+    assert "Prva.epub: not converted to PDF - could not save Prva.pdf: Access is denied" in out
+    assert (tmp_path / "Druha.pdf").is_file()
+
+
+def test_calibre_that_cannot_start_is_reported(book, monkeypatch, capsys):
+    monkeypatch.setattr(epubconvert, "find_ebook_convert", lambda: "ebook-convert")
+
+    def run(_command, **_kwargs):
+        raise OSError("not a valid Win32 application")
+
+    monkeypatch.setattr(epubconvert.subprocess, "run", run)
+    assert epubconvert.main(["--md", str(book)]) == 1
+    assert "could not start calibre: not a valid Win32 application" in capsys.readouterr().out
 
 
 def make_epub(path):

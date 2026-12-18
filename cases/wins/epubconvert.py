@@ -13,6 +13,7 @@
 # "(1)", "(2)", ... The book is never touched.
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -24,6 +25,7 @@ from core.policy import ensure_allowed
 from core.stats import record_usage
 
 CALIBRE_PATH = Path(r"C:\Program Files\Calibre2\ebook-convert.exe")  # where the calibre installer puts it
+EXECUTABLE = "ebook-convert.exe" if sys.platform == "win32" else "ebook-convert"
 PDF_OPTIONS = ["--paper-size", "a4"]
 MARKDOWN_OPTIONS = ["--txt-output-formatting", "markdown", "--txt-output-encoding", "utf-8", "--newline", "unix"]
 SHOWN_ERROR_LINES = 5
@@ -34,11 +36,20 @@ class ConversionError(Exception):
 
 
 def find_ebook_convert():
-    found = shutil.which("ebook-convert")
-    if found:
-        return found
+    """calibre's ebook-convert: its install folder first, then the PATH
+    folders. Unlike shutil.which on Windows, the current folder is never
+    searched - it is the book's folder when started from Explorer - and only
+    the program itself counts, never a .bat or .cmd with the same name."""
     if CALIBRE_PATH.is_file():
         return str(CALIBRE_PATH)
+    current = Path.cwd().resolve()
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        folder = Path(entry.strip().strip('"'))
+        if not entry.strip() or not folder.is_absolute() or folder.resolve() == current:
+            continue
+        candidate = folder / EXECUTABLE
+        if candidate.is_file():
+            return str(candidate)
     raise ConversionError("calibre's ebook-convert was not found - install calibre: winget install calibre.calibre")
 
 
@@ -57,17 +68,24 @@ def convert(book, extension):
     calibre_extension, options = (".pdf", PDF_OPTIONS) if extension == ".pdf" else (".txt", MARKDOWN_OPTIONS)
     with tempfile.TemporaryDirectory() as folder:
         output = Path(folder) / f"book{calibre_extension}"
-        result = subprocess.run(
-            [find_ebook_convert(), str(book), str(output), *options],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        program = find_ebook_convert()
+        try:
+            result = subprocess.run(
+                [program, str(book), str(output), *options],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+            )
+        except OSError as error:
+            raise ConversionError(f"could not start calibre: {error}") from error
         if result.returncode != 0 or not output.is_file():
             raise ConversionError(error_message((result.stdout or "") + "\n" + (result.stderr or "")))
         target = unique_path(book.with_suffix(extension))
-        shutil.move(output, target)
+        try:
+            shutil.move(output, target)
+        except OSError as error:
+            raise ConversionError(f"could not save {target.name}: {error}") from error
     return target
 
 
