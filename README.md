@@ -81,6 +81,13 @@ or Anaconda needed.
 
 ## Additional installations
 
+### epubconvert command
+
+It converts EPUB books with calibre's `ebook-convert`. The new-computer
+setup installs calibre; on its own:
+
+```winget install calibre.calibre```
+
 ### yt command
 
 For the MP3 extraction to work, ffmpeg must be on your system path.

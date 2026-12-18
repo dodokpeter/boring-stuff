@@ -189,6 +189,17 @@ def test_shrink_is_offered_on_pictures_and_videos_only():
     assert offered == {".jpg", ".jpeg", ".png", ".webp", ".heic", ".mp4", ".mov"}
 
 
+def test_epubconvert_is_offered_on_epub_only_next_to_summarize():
+    offered = {
+        extension
+        for extension, items in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION.items()
+        if any(name == "EpubConvert" for name, _label, _bat in items)
+    }
+    assert offered == {".epub"}
+    names = [name for name, _label, _bat in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION[".epub"]]
+    assert names == ["Summarizator", "EpubConvert"]
+
+
 def test_every_menu_item_has_a_launcher():
     items = setup_explorer_menu.FILE_ITEMS + setup_explorer_menu.DIRECTORY_ITEMS
     for extension_items in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION.values():

@@ -99,8 +99,8 @@ part programmatically.
 
 A "Boring" submenu, on files: `move-to` (share/output), `daterename` plus
 `negative`, `shrink` (pictures and videos), `mp4to3`, `splitfiles`
-(`.mp4`, `.pdf`), `email-extract`, `summarizator` (documents) and
-`daterename --exif` (the last 7 only appear
+(`.mp4`, `.pdf`), `email-extract`, `summarizator` (documents), `epubconvert`
+(`.epub`) and `daterename --exif` (the last 8 only appear
 on their relevant file types);
 on folders: `move-to` (share/output), `makezip`, `joinfiles` and
 `daterename` (both modes).
@@ -971,6 +971,36 @@ saved automatically on first run if missing:
 
 The drop folder (`~/.boring-stuff/<dropFolderName>`) and the output folder
 (`~/.boring-stuff/output`) are created automatically if they don't exist.
+
+#### Epubconvert
+Convert an EPUB book to PDF and Markdown, next to the book:
+`Kniha.epub` -> `Kniha.pdf` and `Kniha.md`. See issue #143.
+
+Run command:
+
+    epubconvert <book.epub> [...]     both files
+    epubconvert --pdf <book.epub>     only the PDF
+    epubconvert --md <book.epub>      only the Markdown
+
+- The PDF is A4, with calibre's default font size, and its chapters become
+  bookmarks.
+- The Markdown is text only, without images. It is handy for searching,
+  or for giving to Claude.
+- The book is never touched, and an existing `.pdf` or `.md` is never
+  overwritten: the new one gets a `(1)`, `(2)`, ... suffix.
+- A book that fails prints calibre's last lines, and the other books are
+  still converted. A book with DRM can't be converted.
+
+It uses calibre's `ebook-convert`: from `PATH`, else from
+`C:\Program Files\Calibre2`. The new-computer setup installs calibre; on
+its own:
+
+    winget install calibre.calibre
+
+Also available from the File Explorer right-click menu on `.epub` files,
+as "Convert to PDF and Markdown" (see "Add Boring Stuff to the File
+Explorer right-click menu" above). Re-run `boring-setup explorer-menu` to
+add it.
 
 #### Makezip
 Zip a folder and everything in it into a timestamped archive, saved next to

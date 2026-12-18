@@ -58,6 +58,10 @@ not backfilled here.
   2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
 
 ### Added
+- `epubconvert`: convert an EPUB book to PDF (A4) and Markdown (text
+  only) with calibre's `ebook-convert`, next to the book. It is also in the
+  Explorer menu on `.epub` files; re-run `boring-setup explorer-menu`.
+  See issue #143.
 - Vocabulary levels: each word translate adds carries its CEFR level
   (A1-C2, Claude's estimate), shown on the card and in the email. A new
   setting `vocab.levels` keeps your level per language (B1 by default),

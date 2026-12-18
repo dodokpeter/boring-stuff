@@ -1,7 +1,8 @@
 #! python3
 # One-time setup for the "Boring" File Explorer right-click submenu:
 #   - on files: move-to (share/output), daterename, plus negative, shrink,
-#     mp4to3, splitfiles (.mp4, .pdf), email-extract, summarizator (documents) and
+#     mp4to3, splitfiles (.mp4, .pdf), email-extract, summarizator (documents),
+#     epubconvert (.epub) and
 #     daterename --exif, which only appear on their relevant extensions - see
 #     FILE_ONLY_ITEMS_BY_EXTENSION below
 #   - on folders: move-to (share/output), makezip, joinfiles, daterename
@@ -72,6 +73,9 @@ SUMMARIZE_EXTENSIONS = [
 # IMAGE_EXTENSIONS and VIDEO_EXTENSIONS.
 SHRINK_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".heic", ".mp4", ".mov"]
 
+# Books "epubconvert" turns into PDF and Markdown (issue #143).
+EPUB_EXTENSIONS = [".epub"]
+
 # Extensions "negative" shows up on - a reasonable common set, not
 # exhaustive of everything Pillow can actually open (see issue #58).
 NEGATIVE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".bmp", ".gif"]
@@ -120,6 +124,7 @@ def build_file_only_items():
         (SUMMARIZE_EXTENSIONS, ("Summarizator", "Summarize (summarizator)", "run_summarizator.bat")),
         (NEGATIVE_EXTENSIONS, ("Negative", "Invert to negative", "run_negative.bat")),
         (SHRINK_EXTENSIONS, ("Shrink", "Shrink for sharing", "run_shrink.bat")),
+        (EPUB_EXTENSIONS, ("EpubConvert", "Convert to PDF and Markdown", "run_epubconvert.bat")),
         (EXIF_EXTENSIONS, DATE_RENAME_EXIF_ITEM),
     ]
     items = {}
@@ -144,6 +149,7 @@ WRAPPERS = [
     Wrapper("run_email_extract_file.bat", "email-extract", '"%~1"'),
     Wrapper("run_negative.bat", "negative", '"%~1"'),
     Wrapper("run_shrink.bat", "shrink", '"%~1"'),
+    Wrapper("run_epubconvert.bat", "epubconvert", '"%~1"'),
     Wrapper(
         "run_summarizator.bat",
         "summarizator",
