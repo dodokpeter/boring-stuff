@@ -333,29 +333,87 @@ def test_a_failed_email_keeps_its_words_for_the_next_run(sent):
     assert any("Outlook is not available" in line for line in logged)
 
 
-def test_a_copy_is_saved_to_the_folder(tmp_path, sent):
-    folder = tmp_path / "copies"
+def test_the_words_are_saved_to_the_languages_folder(tmp_path, sent):
+    folder = tmp_path / "nemcina"
     folder.mkdir()
-    config(f"me:\n  vocab-summary-email: me@example.com\nvocab:\n  folder: '{folder}'\n")
+    config(f"me:\n  vocab-summary-email: me@example.com\nvocab:\n  de:\n    folder: '{folder}'\n")
     add_three()
+    logged = []
 
-    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=logged.append) == 0
 
-    assert sorted(p.name for p in folder.iterdir()) == [
-        "vocabulary-de-2026-12-08.md",
-        "vocabulary-it-2026-12-08.md",
-    ]
-    text = (folder / "vocabulary-de-2026-12-08.md").read_text(encoding="utf-8")
+    assert [p.name for p in folder.iterdir()] == ["2026-12-08_words_from_pc.md"]  # German only
+    text = (folder / "2026-12-08_words_from_pc.md").read_text(encoding="utf-8")
     assert text.startswith("# Slovíčka - nemčina - 8. 12. 2026")
-    assert "## der Tisch" in text and "> Der Tisch ist neu." in text
+    assert "## der Tisch" in text and "> Der Tisch ist neu." in text and "lentissimo" not in text
+    assert len(sent) == 2  # both emails still go
+    assert "Slovíčka - nemčina - 8. 12. 2026: 2 slová sent to me@example.com and saved to " in logged[0]
 
 
-def test_a_folder_without_an_email_still_gets_the_copy(tmp_path, sent):
-    config(f"vocab:\n  folder: '{tmp_path}'\n")
+@pytest.mark.parametrize("off", ["off", "'off'", "OFF", "false"])
+def test_a_languages_email_can_be_off_and_only_its_file_saved(tmp_path, sent, off):
+    config(
+        f"me:\n  vocab-summary-email: me@example.com\n  vocab-summary-email.de: {off}\n"
+        f"vocab:\n  de:\n    folder: '{tmp_path}'\n"
+    )
+    add_three()
+
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0
+
+    assert [subject for _to, subject, _body in sent] == ["Slovíčka - taliančina - 8. 12. 2026"]
+    assert (tmp_path / "2026-12-08_words_from_pc.md").is_file()
+    assert vocabulary.unsent(vocabulary.read_picks()) == []
+
+
+def test_a_language_can_email_another_address(sent):
+    config("me:\n  vocab-summary-email: me@example.com\n  vocab-summary-email.it: teacher@example.com\n")
     add_three()
     assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0
+    assert [to for to, _subject, _body in sent] == ["me@example.com", "teacher@example.com"]
+
+
+def test_a_language_with_email_off_and_no_folder_keeps_its_words(sent):
+    config("me:\n  vocab-summary-email: me@example.com\n  vocab-summary-email.de: 'off'\n")
+    add_three()
+    logged = []
+
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=logged.append) == 0  # the day still finishes
+
+    assert [subject for _to, subject, _body in sent] == ["Slovíčka - taliančina - 8. 12. 2026"]
+    assert {p["language"] for p in vocabulary.unsent(vocabulary.read_picks())} == {"de"}
+    assert any("kept for later" in line and "vocab.de.folder" in line for line in logged)
+
+
+def test_a_second_run_the_same_day_adds_to_the_file(tmp_path, sent):
+    config(f"vocab:\n  de:\n    folder: '{tmp_path}'\n")
+    add_three()
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0  # Italian waits
+    vocabulary.add_pick(word(base="Gift", meanings=["jed"]), now=TODAY)
+
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0
+
+    text = (tmp_path / "2026-12-08_words_from_pc.md").read_text(encoding="utf-8")
+    assert text.count("# Slovíčka - nemčina") == 1  # the title is not repeated
+    assert text.index("## der Tisch") < text.index(" Gift\n")
+    assert text.count("## der Tisch") == 1  # sent words are not saved again
     assert sent == []
-    assert (tmp_path / "vocabulary-it-2026-12-08.md").is_file()
+
+
+def test_languages_sharing_a_folder_each_keep_their_title(tmp_path, sent):
+    config(f"vocab:\n  de:\n    folder: '{tmp_path}'\n  it:\n    folder: '{tmp_path}'\n")
+    add_three()
+
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0
+
+    text = (tmp_path / "2026-12-08_words_from_pc.md").read_text(encoding="utf-8")
+    german, italian = text.index("# Slovíčka - nemčina"), text.index("# Slovíčka - taliančina")
+    assert german < text.index("## der Tisch") < italian < text.index("lento")
+
+
+def test_a_language_added_in_the_yaml_file_has_its_folder_there(tmp_path, sent):
+    config(f"vocab:\n  languages:\n    es: španielčina\n  es:\n    folder: '{tmp_path}'\n")
+    assert digest.folder_for("es") == str(tmp_path)
+    assert digest.folder_for("de") == ""
 
 
 def test_html_is_escaped():

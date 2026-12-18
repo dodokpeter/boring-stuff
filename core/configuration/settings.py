@@ -421,11 +421,35 @@ VOCAB_SETTINGS = (
         check_schedule_time,
     ),
     Setting(
-        "vocab.folder",
+        "vocab.en.folder",
         FOLDER,
         "",
-        "Vocabulary copy folder",
-        "vocab-digest also saves each email as a .md file here. Empty: no copy.",
+        "English vocabulary folder",
+        "vocab-digest also saves the English words here as YYYY-MM-DD_words_from_pc.md "
+        "(a second run that day adds to it). Empty: no file. "
+        "me.vocab-summary-email.en: off in the YAML file sends no English email.",
+        ("vocab-digest",),
+        check_optional_folder,
+    ),
+    Setting(
+        "vocab.de.folder",
+        FOLDER,
+        "",
+        "German vocabulary folder",
+        "vocab-digest also saves the German words here as YYYY-MM-DD_words_from_pc.md "
+        "(a second run that day adds to it). Empty: no file. "
+        "me.vocab-summary-email.de: off in the YAML file sends no German email.",
+        ("vocab-digest",),
+        check_optional_folder,
+    ),
+    Setting(
+        "vocab.it.folder",
+        FOLDER,
+        "",
+        "Italian vocabulary folder",
+        "vocab-digest also saves the Italian words here as YYYY-MM-DD_words_from_pc.md "
+        "(a second run that day adds to it). Empty: no file. "
+        "me.vocab-summary-email.it: off in the YAML file sends no Italian email.",
         ("vocab-digest",),
         check_optional_folder,
     ),

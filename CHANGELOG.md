@@ -18,6 +18,11 @@ not backfilled here.
 ## [Unreleased]
 
 ### Breaking
+- `vocab.folder` is replaced by one folder per language,
+  `vocab.<code>.folder` (e.g. `vocab.de.folder`), and the file is now named
+  `YYYY-MM-DD_words_from_pc.md`; a second run the same day adds to it. A
+  `vocab.folder` left in `BoringStuff.yml` is ignored - set the language's
+  folder in Boring admin instead (issue #145).
 - `hello` removed: it was a demo command. Check an installation with `stats`
   instead. The top-level `scripts/` package is gone with it. See issue #108.
 - `lucky` removed - use a browser search or bookmarks instead (issue #108).
@@ -58,6 +63,9 @@ not backfilled here.
   2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
 
 ### Added
+- `vocab-digest`: `me.vocab-summary-email.<code>` sends one language's email
+  to another address, or none with `off` - only its file is saved
+  (issue #145).
 - `epubconvert`: convert an EPUB book to PDF (A4) and Markdown (text
   only) with calibre's `ebook-convert`, next to the book. It is also in the
   Explorer menu on `.epub` files; re-run `boring-setup explorer-menu`.

@@ -13,9 +13,14 @@
 # nothing before vocab.digestTime or once today's run has finished, so the
 # words go out once a day even when the PC slept through the morning. Sent
 # picks are marked sent; a pick whose email failed waits for the next run,
-# and the day's run counts as finished only when nothing failed. Optionally each email is also saved as a .md file
-# in vocab.folder. Each email lists the words at my level in that language
-# (vocab.levels) and one above first (issue #140).
+# and the day's run counts as finished only when nothing failed. Each email
+# lists the words at my level in that language (vocab.levels) and one above
+# first (issue #140).
+#
+# Per language (issue #145): with vocab.<code>.folder set, the words are also
+# saved there as YYYY-MM-DD_words_from_pc.md - a second run that day appends
+# its new words to the same file. me.vocab-summary-email.<code> (a key of its
+# own under me:) sends that language somewhere else, or nowhere with "off".
 
 import argparse
 import html
@@ -25,13 +30,25 @@ from datetime import date, datetime, time
 from pathlib import Path
 
 from cases.vocab.levels import ordered
-from cases.vocab.vocabulary import examples, languages, levels, mark_sent, read_picks, saved_value, unsent
+from cases.vocab.vocabulary import (
+    examples,
+    languages,
+    levels,
+    mark_sent,
+    read_picks,
+    saved_config,
+    saved_value,
+    unsent,
+)
 from core.configuration.user_conf import config_directory
 from core.policy import ensure_allowed, is_allowed
 from core.stats import record_usage
 
 LOG_NAME = "vocab-digest.log"
 LAST_RUN_NAME = "vocab-digest-last-run.txt"  # the day the scheduled run last finished
+FOLDER_LANGUAGES = ("en", "de", "it")  # registered as vocab.<code>.folder
+FILE_NAME = "{today:%Y-%m-%d}_words_from_pc.md"
+OFF = "off"
 
 
 def subject(language, today):
@@ -105,8 +122,10 @@ def words_label(count):
     return "slovo" if count == 1 else "slová" if 2 <= count <= 4 else "slov"
 
 
-def render_markdown(language, picks, today):
-    lines = [f"# {subject(language, today)}", "", intro(language, picks), ""]
+def markdown_words(picks):
+    """The words of a Markdown digest, without its title - what a second
+    run the same day appends to the file."""
+    lines = []
     for pick in picks:
         lines.append(f"## {headword(pick)}")
         if details(pick):
@@ -119,6 +138,48 @@ def render_markdown(language, picks, today):
             lines.extend(["", f"> {text}"] + ([f"> {sk}"] if sk else []))
         lines.append("")
     return "\n".join(lines)
+
+
+def render_markdown(language, picks, today):
+    return "\n".join([f"# {subject(language, today)}", "", intro(language, picks), "", markdown_words(picks)])
+
+
+def save_markdown(folder, language, picks, today):
+    """Save the words as YYYY-MM-DD_words_from_pc.md in `folder`; when the
+    file is already there (a second run that day), add them at its end -
+    under the language's own title when the file doesn't have it yet
+    (languages sharing a folder share the day's file)."""
+    path = Path(folder) / FILE_NAME.format(today=today)
+    if path.is_file():
+        has_title = f"# {subject(language, today)}\n" in path.read_text(encoding="utf-8")
+        text = markdown_words(picks) if has_title else render_markdown(language, picks, today)
+        with path.open("a", encoding="utf-8", newline="\n") as file:
+            file.write("\n" + text + "\n")
+    else:
+        path.write_text(render_markdown(language, picks, today) + "\n", encoding="utf-8", newline="\n")
+    return path
+
+
+def email_for(language):
+    """Where the language's email goes: me.vocab-summary-email.<code> when
+    set ("off" - or YAML's unquoted off, read as false - sends none), else
+    me.vocab-summary-email. "" means no email."""
+    value = (saved_config().get("me") or {}).get(f"vocab-summary-email.{language}")
+    if value is False or (isinstance(value, str) and value.strip().lower() == OFF):
+        return ""
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return (saved_value("me.vocab-summary-email") or "").strip()
+
+
+def folder_for(language):
+    """The language's vocab.<code>.folder, or "" for none."""
+    if language in FOLDER_LANGUAGES:
+        value = saved_value(f"vocab.{language}.folder")
+    else:  # a language added in vocab.languages: its folder only in the YAML file
+        node = (saved_config().get("vocab") or {}).get(language)
+        value = node.get("folder") if isinstance(node, dict) else None
+    return value.strip() if isinstance(value, str) else ""
 
 
 def send_with_outlook(to, subject_text, body):
@@ -164,33 +225,35 @@ def send_digest(today=None, send=send_with_outlook, log=print):
         log("No new words - nothing to send.")
         return 0
 
-    email = (saved_value("me.vocab-summary-email") or "").strip()
-    folder = (saved_value("vocab.folder") or "").strip()
-    if not email and not folder:
-        log("Not sent: set me.vocab-summary-email (or vocab.folder) in BoringStuff.yml or in Boring admin.")
+    names = languages()
+    if not any(email_for(language) or folder_for(language) for language in names):
+        log("Not sent: set me.vocab-summary-email (or vocab.<code>.folder) in BoringStuff.yml or in Boring admin.")
         return 1
-    if not email:
-        log("No me.vocab-summary-email set - saving the files only.")
 
     failed = False
-    for language in languages():
+    for language in names:
         picks = [pick for pick in waiting if pick["language"] == language]
         if not picks:
             continue
         picks = ordered(picks, levels()[language])
         title = subject(language, today)
+        email, folder = email_for(language), folder_for(language)
+        if not email and not folder:  # a setting, not a failure: the words wait without holding up the day
+            log(f"{title}: kept for later - no email and no vocab.{language}.folder for it.")
+            continue
         try:
             if email:
                 send(email, title, render_html(language, picks, today))
             if folder:
-                name = f"vocabulary-{language}-{today:%Y-%m-%d}.md"
-                (Path(folder) / name).write_text(render_markdown(language, picks, today) + "\n", encoding="utf-8")
+                saved = save_markdown(folder, language, picks, today)
         except Exception as error:  # noqa: BLE001 - the picks wait for the next run
             failed = True
             log(f"{title}: not sent - {error}")
             continue
         mark_sent([pick["id"] for pick in picks], today)
-        log(f"{title}: {len(picks)} {words_label(len(picks))} sent" + (f" to {email}" if email else ""))
+        where = [f"sent to {email}"] if email else []
+        where += [f"saved to {saved.name}"] if folder else []
+        log(f"{title}: {len(picks)} {words_label(len(picks))} " + " and ".join(where))
     return 1 if failed else 0
 
 
@@ -206,8 +269,11 @@ def status():
         print(f"Waiting to be sent: {counts}.")
     else:
         print("No new words waiting.")
-    email = saved_value("me.vocab-summary-email")
-    print(f"Email: {email or 'not set (me.vocab-summary-email)'}")
+    for language, name in languages().items():
+        email, folder = email_for(language), folder_for(language)
+        where = [f"email to {email}"] if email else []
+        where += [f"file in {folder}"] if folder else []
+        print(f"{name}: {', '.join(where) or 'nowhere (set me.vocab-summary-email or vocab.' + language + '.folder)'}")
     if sys.platform == "win32":
         from cases.vocab import schedule
 
