@@ -3,6 +3,13 @@ from pathlib import Path
 import pytest
 
 from cases.webs import joinfiles
+from core.programs import find_program
+
+
+@pytest.fixture(autouse=True)
+def ffmpeg_on_path_or_not(monkeypatch):
+    """CI has no ffmpeg: fall back to the bare name for the mocked runs."""
+    monkeypatch.setattr(joinfiles, "require_program", lambda name, hint="": find_program(name) or name)
 
 
 def test_no_folder_exits_with_usage_error():
@@ -119,7 +126,7 @@ def test_join_files_invokes_ffmpeg_with_concat_demuxer_and_stream_copy(tmp_path,
 
     assert len(calls) == 1
     cmd, kwargs = calls[0]
-    assert cmd[0] == "ffmpeg"
+    assert Path(cmd[0]).stem == "ffmpeg"
     assert "-c" in cmd and cmd[cmd.index("-c") + 1] == "copy"
     assert str(output_path) in cmd
     assert kwargs.get("check") is True

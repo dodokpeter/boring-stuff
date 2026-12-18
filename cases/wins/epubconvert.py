@@ -13,7 +13,6 @@
 # "(1)", "(2)", ... The book is never touched.
 
 import argparse
-import os
 import shutil
 import subprocess
 import sys
@@ -22,10 +21,10 @@ from pathlib import Path
 
 from core.files import unique_path
 from core.policy import ensure_allowed
+from core.programs import find_program
 from core.stats import record_usage
 
 CALIBRE_PATH = Path(r"C:\Program Files\Calibre2\ebook-convert.exe")  # where the calibre installer puts it
-EXECUTABLE = "ebook-convert.exe" if sys.platform == "win32" else "ebook-convert"
 PDF_OPTIONS = ["--paper-size", "a4"]
 MARKDOWN_OPTIONS = ["--txt-output-formatting", "markdown", "--txt-output-encoding", "utf-8", "--newline", "unix"]
 SHOWN_ERROR_LINES = 5
@@ -42,14 +41,9 @@ def find_ebook_convert():
     the program itself counts, never a .bat or .cmd with the same name."""
     if CALIBRE_PATH.is_file():
         return str(CALIBRE_PATH)
-    current = Path.cwd().resolve()
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
-        folder = Path(entry.strip().strip('"'))
-        if not entry.strip() or not folder.is_absolute() or folder.resolve() == current:
-            continue
-        candidate = folder / EXECUTABLE
-        if candidate.is_file():
-            return str(candidate)
+    found = find_program("ebook-convert")
+    if found:
+        return found
     raise ConversionError("calibre's ebook-convert was not found - install calibre: winget install calibre.calibre")
 
 

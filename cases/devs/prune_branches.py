@@ -12,11 +12,12 @@ import subprocess
 import sys
 
 from core.policy import ensure_allowed
+from core.programs import require_program
 from core.stats import record_usage
 
 
 def run(*args):
-    return subprocess.run(["git", *args], capture_output=True, text=True)
+    return subprocess.run([require_program("git"), *args], capture_output=True, text=True)
 
 
 def get_default_branch():

@@ -5,6 +5,7 @@ pytest.importorskip("winreg")  # Windows-only feature (schtasks) - same gating i
 from types import SimpleNamespace
 
 from cases.devs import batch_schedule
+from core.programs import system_program
 
 
 def fake_result(returncode=0, stdout="", stderr=""):
@@ -69,7 +70,7 @@ def test_create_or_update_task_calls_schtasks_create_with_force(monkeypatch):
     batch_schedule.create_or_update_task("06:30:00")
 
     (args,) = calls
-    assert args[0:2] == ["schtasks", "/Create"]
+    assert args[0:2] == [system_program("schtasks"), "/Create"]
     assert "/F" in args
     assert "06:30:00" in args
     assert batch_schedule.TASK_NAME in args
@@ -102,7 +103,7 @@ def test_delete_task_calls_schtasks_delete(monkeypatch):
     batch_schedule.delete_task()
 
     (args,) = calls
-    assert args[0:2] == ["schtasks", "/Delete"]
+    assert args[0:2] == [system_program("schtasks"), "/Delete"]
     assert batch_schedule.TASK_NAME in args
 
 

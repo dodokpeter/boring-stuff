@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from cases.wins import epubconvert
+from core.programs import program_file_name
 
 
 @pytest.fixture
@@ -124,7 +125,8 @@ def test_calibre_is_found_in_its_install_folder_first(tmp_path, monkeypatch):
     exe.write_bytes(b"")
     on_path = tmp_path / "bin"
     on_path.mkdir()
-    (on_path / epubconvert.EXECUTABLE).write_bytes(b"")
+    (on_path / program_file_name("ebook-convert")).write_bytes(b"")
+    (on_path / program_file_name("ebook-convert")).chmod(0o755)  # Linux: only an executable counts
     monkeypatch.setenv("PATH", str(on_path))
     monkeypatch.setattr(epubconvert, "CALIBRE_PATH", exe)
     assert epubconvert.find_ebook_convert() == str(exe)
@@ -133,18 +135,19 @@ def test_calibre_is_found_in_its_install_folder_first(tmp_path, monkeypatch):
 def test_calibre_on_path_is_found_when_not_in_its_install_folder(tmp_path, monkeypatch):
     on_path = tmp_path / "bin"
     on_path.mkdir()
-    (on_path / epubconvert.EXECUTABLE).write_bytes(b"")
+    (on_path / program_file_name("ebook-convert")).write_bytes(b"")
+    (on_path / program_file_name("ebook-convert")).chmod(0o755)  # Linux: only an executable counts
     monkeypatch.setenv("PATH", str(on_path))
     monkeypatch.setattr(epubconvert, "CALIBRE_PATH", tmp_path / "nowhere.exe")
-    assert epubconvert.find_ebook_convert() == str(on_path / epubconvert.EXECUTABLE)
+    assert epubconvert.find_ebook_convert() == str(on_path / program_file_name("ebook-convert"))
 
 
-@pytest.mark.parametrize("planted", ["ebook-convert.cmd", "ebook-convert.bat", "EXECUTABLE"])
+@pytest.mark.parametrize("planted", ["ebook-convert.cmd", "ebook-convert.bat", "PROGRAM"])
 @pytest.mark.parametrize("path_entry", ["", ".", "CWD"])
 def test_a_program_planted_next_to_the_book_is_never_run(tmp_path, monkeypatch, planted, path_entry):
     """Explorer starts the command in the book's folder - nothing there counts."""
     monkeypatch.chdir(tmp_path)
-    (tmp_path / (epubconvert.EXECUTABLE if planted == "EXECUTABLE" else planted)).write_bytes(b"")
+    (tmp_path / (program_file_name("ebook-convert") if planted == "PROGRAM" else planted)).write_bytes(b"")
     monkeypatch.setenv("PATH", str(tmp_path) if path_entry == "CWD" else path_entry)
     monkeypatch.setattr(epubconvert, "CALIBRE_PATH", tmp_path / "nowhere" / "ebook-convert.exe")
     with pytest.raises(epubconvert.ConversionError, match="winget install"):

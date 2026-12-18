@@ -70,7 +70,7 @@ def make_epub(path, chapters, title="The Book", author="Some Author", spine=None
 @pytest.fixture
 def claude(monkeypatch):
     fake = FakeClaude(responder=lambda prompt: ("- a point" if "Chapter mode" in prompt else REPLY, 0))
-    monkeypatch.setattr(summarizator.shutil, "which", lambda name: "C:\\fake\\claude.exe")
+    monkeypatch.setattr(summarizator, "find_program", lambda name: "C:\\fake\\claude.exe")
     monkeypatch.setattr(summarizator.subprocess, "run", fake)
     return fake
 

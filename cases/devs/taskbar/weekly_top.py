@@ -27,6 +27,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from core.configuration.user_conf import config_directory, write_atomically
+from core.programs import system_program
 from core.stats import read_usage_entries, top_commands, week_start
 
 TOP_COUNT = 3
@@ -148,7 +149,7 @@ def task_xml(today=None):
 
 def schtasks(*args):
     return subprocess.run(
-        ["schtasks", *args],
+        [system_program("schtasks"), *args],
         capture_output=True,
         text=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

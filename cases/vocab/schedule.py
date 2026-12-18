@@ -27,6 +27,7 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from cases.vocab.vocabulary import saved_value
+from core.programs import system_program
 
 TASK_NAME = "BoringStuffVocabDigest"
 DIGEST_SCRIPT = Path(__file__).resolve().with_name("digest.py")
@@ -89,7 +90,7 @@ def task_xml(time_of_day, today=None):
 
 def schtasks(*args):
     return subprocess.run(
-        ["schtasks", *args],
+        [system_program("schtasks"), *args],
         capture_output=True,
         text=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),

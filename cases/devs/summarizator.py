@@ -64,7 +64,6 @@ import os
 import posixpath
 import re
 import secrets
-import shutil
 import subprocess
 import sys
 import time
@@ -83,6 +82,7 @@ from core.configuration.settings import read, setting
 from core.configuration.user_conf import config_directory, create_config_path, load_config
 from core.files import unique_path
 from core.policy import ensure_allowed
+from core.programs import find_program
 from core.stats import record_usage
 
 AGENT_NAME = "summarizator"
@@ -710,7 +710,7 @@ def split_into_parts(units, limit=PART_CHAR_LIMIT):
 
 
 def find_claude():
-    executable = shutil.which("claude")
+    executable = find_program("claude")
     if executable is None:
         raise SummarizatorError(
             "The Claude Code CLI ('claude') was not found on PATH - install it and sign in, then try again."

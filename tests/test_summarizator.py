@@ -60,7 +60,7 @@ class FakeClaude:
 @pytest.fixture
 def claude(monkeypatch):
     fake = FakeClaude()
-    monkeypatch.setattr(summarizator.shutil, "which", lambda name: "C:\\fake\\claude.exe")
+    monkeypatch.setattr(summarizator, "find_program", lambda name: "C:\\fake\\claude.exe")
     monkeypatch.setattr(summarizator.subprocess, "run", fake)
     return fake
 
@@ -489,7 +489,7 @@ def test_empty_text_file(tmp_path, claude, capsys):
 
 
 def test_claude_not_on_path(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(summarizator.shutil, "which", lambda name: None)
+    monkeypatch.setattr(summarizator, "find_program", lambda name: None)
     path = tmp_path / "a.txt"
     path.write_text("x", encoding="utf-8")
 
@@ -497,7 +497,7 @@ def test_claude_not_on_path(tmp_path, monkeypatch, capsys):
 
 
 def test_failed_claude_call(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(summarizator.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(summarizator, "find_program", lambda name: "claude")
     monkeypatch.setattr(
         summarizator.subprocess, "run", FakeClaude(returncode=1, stdout="Not logged in · Please run /login")
     )
@@ -508,7 +508,7 @@ def test_failed_claude_call(tmp_path, monkeypatch, capsys):
 
 
 def test_empty_claude_reply_is_a_failure(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(summarizator.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(summarizator, "find_program", lambda name: "claude")
     monkeypatch.setattr(summarizator.subprocess, "run", FakeClaude(stdout="   "))
     path = tmp_path / "a.txt"
     path.write_text("x", encoding="utf-8")
@@ -590,7 +590,7 @@ def test_parts_run_in_parallel_and_combine_in_part_order(tmp_path, monkeypatch, 
 def test_at_most_parallel_parts_calls_run_at_once(tmp_path, monkeypatch):
     monkeypatch.setattr(summarizator, "PART_CHAR_LIMIT", 20)
     monkeypatch.setattr(summarizator, "PARALLEL_PARTS", 2)
-    monkeypatch.setattr(summarizator.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(summarizator, "find_program", lambda name: "claude")
     running, peak, lock = [0], [0], threading.Lock()
 
     def counting_run(cmd, **kwargs):

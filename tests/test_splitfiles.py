@@ -1,11 +1,20 @@
 import builtins
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from cases.webs import joinfiles, splitfiles
 from core.configuration import user_conf
+from core.programs import find_program
+
+
+@pytest.fixture(autouse=True)
+def ffmpeg_on_path_or_not(monkeypatch):
+    """CI has no ffmpeg: fall back to the bare name for the mocked runs."""
+    for module in (splitfiles, joinfiles):
+        monkeypatch.setattr(module, "require_program", lambda name, hint="": find_program(name) or name)
 
 
 def answer_with(monkeypatch, *answers):
@@ -231,7 +240,7 @@ def test_run_ffmpeg_segment_invokes_ffmpeg_with_expected_arguments(tmp_path, mon
 
     assert len(calls) == 1
     cmd, kwargs = calls[0]
-    assert cmd[0] == "ffmpeg"
+    assert Path(cmd[0]).stem == "ffmpeg"
     assert "-map" in cmd and cmd[cmd.index("-map") + 1] == "0"
     assert "-c" in cmd and cmd[cmd.index("-c") + 1] == "copy"
     assert "-f" in cmd and cmd[cmd.index("-f") + 1] == "segment"

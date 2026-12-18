@@ -12,7 +12,6 @@
 # (-crf 28) and AAC audio, saved as .mp4.
 
 import argparse
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -22,6 +21,7 @@ from core.configuration.settings import read, setting
 from core.configuration.user_conf import load_config
 from core.files import unique_path
 from core.policy import ensure_allowed
+from core.programs import find_program
 from core.stats import record_usage
 
 IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".webp", ".heic"]
@@ -97,11 +97,11 @@ def shrink_image(path, max_side, quality):
         return target
 
 
-def video_command(path, target):
+def video_command(path, target, ffmpeg="ffmpeg"):
     longest = VIDEO_MAX_SIDE
     scale = f"scale='if(gte(iw,ih),min({longest},iw),-2)':'if(gte(iw,ih),-2,min({longest},ih))'"
     return [
-        "ffmpeg",
+        ffmpeg,
         "-y",
         "-i",
         str(path),
@@ -127,11 +127,12 @@ def video_command(path, target):
 
 def shrink_video(path, run=subprocess.run):
     """Write the smaller copy of video `path` with ffmpeg and return its path."""
-    if shutil.which("ffmpeg") is None:
+    ffmpeg = find_program("ffmpeg")
+    if ffmpeg is None:
         raise RuntimeError("ffmpeg was not found on PATH - install it (winget install Gyan.FFmpeg).")
     target = unique_path(path.with_name(f"{path.stem}{SUFFIX}.mp4"))
     try:
-        run(video_command(path, target), check=True)
+        run(video_command(path, target, ffmpeg), check=True)
     except subprocess.CalledProcessError as error:
         target.unlink(missing_ok=True)
         raise RuntimeError(f"ffmpeg failed (exit code {error.returncode}).") from error

@@ -39,6 +39,7 @@ from pathlib import Path
 from core.configuration.settings import read, setting
 from core.configuration.user_conf import load_config
 from core.policy import ensure_allowed
+from core.programs import require_program
 from core.stats import record_usage
 
 DEFAULT_MINUTES = setting("splitfiles.minutes").default
@@ -99,7 +100,7 @@ def format_duration(seconds):
 def get_duration_seconds(path):
     result = subprocess.run(
         [
-            "ffprobe",
+            require_program("ffprobe", "winget install Gyan.FFmpeg"),
             "-v",
             "error",
             "-show_entries",
@@ -145,7 +146,7 @@ def plan_sizes(total, length, min_part):
 def run_ffmpeg_segment(path, cut_points, output_pattern):
     subprocess.run(
         [
-            "ffmpeg",
+            require_program("ffmpeg", "winget install Gyan.FFmpeg"),
             "-y",
             "-i",
             str(path),
