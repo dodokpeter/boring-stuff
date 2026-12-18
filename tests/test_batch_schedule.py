@@ -253,6 +253,14 @@ def test_uninstall_removes_an_existing_task(monkeypatch, capsys):
 # --- run_scheduled ---
 
 
+def test_run_scheduled_refuses_inside_a_queued_run(monkeypatch):
+    monkeypatch.setenv("BORING_STUFF_IN_BATCH", "1")
+    monkeypatch.setattr(batch_schedule, "load_schedule_time", lambda: pytest.fail("must not get this far"))
+    monkeypatch.setattr(batch_schedule, "process_queue_file", lambda folder: pytest.fail("the queue must not run"))
+
+    assert batch_schedule.run_scheduled() == 1
+
+
 def test_run_scheduled_syncs_trigger_when_time_has_drifted(tmp_path, monkeypatch):
     monkeypatch.setattr(batch_schedule, "load_schedule_time", lambda: "06:30:00")
     monkeypatch.setattr(batch_schedule, "query_task", lambda: {"Start Time": "3:00:00 AM"})

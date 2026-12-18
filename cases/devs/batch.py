@@ -14,14 +14,18 @@
 # can carry comments/spacing. A failing command is logged and the run
 # continues with the next line - it does not stop the batch.
 #
-# Only boring-stuff commands run (issue #107). The queue lives in a
+# Only listed boring-stuff commands run (issue #107). The queue lives in a
 # cloud-synced folder, so whoever can write to that folder must not be able
 # to run anything else on this PC: a line is split into words without a
-# shell (no pipes, redirects, "&" or %VARIABLES%), its first word must be an
-# installed boring-stuff command, and that command is started from this
-# project's own scripts folder - never looked up on PATH. Any other line is
-# not run; it is logged as a failure with the reason. `batch` itself can't
-# be queued (it would run the same queue again).
+# shell (no pipes, redirects, "&" or %VARIABLES%), its first word must be on
+# QUEUEABLE (yt, summarizator, noop) - a command only gets there once its
+# arguments are known to be safe from someone else's hands - and that
+# command is started from this project's own scripts folder, never looked up
+# on PATH. Any other line is not run; it is logged as a failure with the
+# reason. NEVER_QUEUEABLE commands change this PC or start batch again, so
+# they are never added. Each queued command runs with BORING_STUFF_IN_BATCH
+# set, and batch and batch-schedule --run refuse to start when it is, so a
+# queued run can never start another one.
 #
 # Logging, per calendar day, in <cloud.folder>/logs/ (created if missing,
 # always appended to, never truncated):
@@ -39,6 +43,7 @@
 # (core/cloud.py) - no separate config of its own.
 
 import argparse
+import os
 import shlex
 import subprocess
 import sys
@@ -55,7 +60,15 @@ from core.stats import record_usage
 
 QUEUE_FILE_NAME = "toProcess.txt"
 LOGS_FOLDER_NAME = "logs"
-NOT_QUEUEABLE = frozenset({"batch"})  # it would run the same queue again
+# The commands a queue line may start - an explicit list, not every command:
+# their arguments come from whoever can write to the cloud folder.
+QUEUEABLE = frozenset({"yt", "summarizator", "noop"})
+# Never on the list: they start batch again or change this PC (move-to -s
+# moves local files into the cloud folder, background the wallpaper, ...).
+NEVER_QUEUEABLE = frozenset(
+    {"batch", "batch-schedule", "boring-setup", "config-backup", "prune-branches", "background"}
+)
+IN_BATCH = "BORING_STUFF_IN_BATCH"  # set for the commands a queue starts
 
 
 def read_queue(queue_path):
@@ -133,14 +146,18 @@ class Refused:
 
 
 def queueable_commands():
-    """Names of the boring-stuff commands a queue line may start: every
-    console command of this project (noop included - batch's own tests use
-    it), except batch itself."""
+    """Names of the commands a queue line may start: those on QUEUEABLE
+    that are installed console commands of this project."""
     names = set()
     for entry in metadata.entry_points(group="console_scripts"):
         if entry.dist is not None and entry.dist.name == DISTRIBUTION:
             names.add(entry.name)
-    return names - NOT_QUEUEABLE
+    return (names & QUEUEABLE) - NEVER_QUEUEABLE
+
+
+def inside_batch():
+    """Whether this process was started by a batch queue."""
+    return bool(os.environ.get(IN_BATCH))
 
 
 def scripts_folder():
@@ -179,10 +196,11 @@ def resolve_line(line):
     if not words:
         return Refused("empty line")
     name = words[0]
-    if name in NOT_QUEUEABLE:
-        return Refused(f"{name} can't be queued - it would run the same queue again")
+    if name in NEVER_QUEUEABLE:
+        return Refused(f"{name} can't be queued - it starts batch again or changes this PC")
     if name not in queueable_commands():
-        return Refused(f"'{name}' is not a boring-stuff command - only boring-stuff commands run from the queue")
+        allowed = ", ".join(sorted(QUEUEABLE))
+        return Refused(f"'{name}' can't run from the queue - only these commands do: {allowed}")
     executable = find_executable(name)
     if executable is None:
         return Refused(f"'{name}' is not installed in {scripts_folder()} - run uv sync")
@@ -196,7 +214,7 @@ def run_command_line(line):
     args = resolve_line(line)
     if isinstance(args, Refused):
         return args
-    return subprocess.run(args, capture_output=True, text=True)
+    return subprocess.run(args, capture_output=True, text=True, env={**os.environ, IN_BATCH: "1"})
 
 
 def process_queue_file(cloud_folder, dry_run=False):
@@ -250,6 +268,9 @@ def process_queue_file(cloud_folder, dry_run=False):
 
 def main(argv=None):
     ensure_allowed("batch")
+    if inside_batch():
+        print("batch can't start from a queued command - it would run the queue again.")
+        sys.exit(1)
     record_usage("batch")
     parser = argparse.ArgumentParser(description="Run a queued list of commands from the cloud folder")
     parser.add_argument("--dry-run", action="store_true", help="list what would run, without touching anything")
