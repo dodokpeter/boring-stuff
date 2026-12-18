@@ -126,6 +126,7 @@ def test_calibre_is_found_in_its_install_folder_first(tmp_path, monkeypatch):
     on_path = tmp_path / "bin"
     on_path.mkdir()
     (on_path / program_file_name("ebook-convert")).write_bytes(b"")
+    (on_path / program_file_name("ebook-convert")).chmod(0o755)  # Linux: only an executable counts
     monkeypatch.setenv("PATH", str(on_path))
     monkeypatch.setattr(epubconvert, "CALIBRE_PATH", exe)
     assert epubconvert.find_ebook_convert() == str(exe)
@@ -135,6 +136,7 @@ def test_calibre_on_path_is_found_when_not_in_its_install_folder(tmp_path, monke
     on_path = tmp_path / "bin"
     on_path.mkdir()
     (on_path / program_file_name("ebook-convert")).write_bytes(b"")
+    (on_path / program_file_name("ebook-convert")).chmod(0o755)  # Linux: only an executable counts
     monkeypatch.setenv("PATH", str(on_path))
     monkeypatch.setattr(epubconvert, "CALIBRE_PATH", tmp_path / "nowhere.exe")
     assert epubconvert.find_ebook_convert() == str(on_path / program_file_name("ebook-convert"))
