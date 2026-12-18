@@ -68,7 +68,7 @@ def render(wrapper):
     lines += [
         "echo.",
         f"echo Closing in {CLOSE_AFTER_SECONDS} seconds...",
-        f"ping -n {CLOSE_AFTER_SECONDS + 1} 127.0.0.1 >nul",
+        f"%SystemRoot%\\System32\\PING.EXE -n {CLOSE_AFTER_SECONDS + 1} 127.0.0.1 >nul",
     ]
     return "\r\n".join(lines) + "\r\n"
 

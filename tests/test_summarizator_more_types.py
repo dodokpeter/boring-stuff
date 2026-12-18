@@ -40,7 +40,7 @@ class FakeClaude:
 @pytest.fixture
 def claude(monkeypatch):
     fake = FakeClaude()
-    monkeypatch.setattr(summarizator.shutil, "which", lambda name: "claude")
+    monkeypatch.setattr(summarizator, "find_program", lambda name: "claude")
     monkeypatch.setattr(summarizator.subprocess, "run", fake)
     return fake
 

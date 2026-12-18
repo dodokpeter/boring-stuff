@@ -86,9 +86,9 @@ class TranslationError(Exception):
 
 
 def find_claude():
-    import shutil
+    from core.programs import find_program
 
-    executable = shutil.which("claude")
+    executable = find_program("claude")
     if executable is None:
         raise TranslationError("The Claude Code CLI ('claude') was not found on PATH - install it and sign in.")
     return executable

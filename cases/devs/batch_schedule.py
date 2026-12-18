@@ -49,6 +49,7 @@ from core.cloud import load_cloud_folder
 from core.configuration.settings import check_schedule_time, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
 from core.policy import ensure_allowed, is_allowed
+from core.programs import system_program
 
 TASK_NAME = "BoringStuffBatch"
 SCHEDULE_TIME = setting("batch.scheduleTime")
@@ -81,7 +82,7 @@ def create_or_update_task(schedule_time):
     prompt for credentials, unlike schtasks /Change."""
     subprocess.run(
         [
-            "schtasks",
+            system_program("schtasks"),
             "/Create",
             "/TN",
             TASK_NAME,
@@ -103,7 +104,7 @@ def query_task():
     """Return a dict of the task's fields (from schtasks /Query /V /FO
     LIST), or None if the task doesn't exist."""
     result = subprocess.run(
-        ["schtasks", "/Query", "/TN", TASK_NAME, "/V", "/FO", "LIST"],
+        [system_program("schtasks"), "/Query", "/TN", TASK_NAME, "/V", "/FO", "LIST"],
         capture_output=True,
         text=True,
     )
@@ -120,7 +121,7 @@ def query_task():
 
 
 def delete_task():
-    subprocess.run(["schtasks", "/Delete", "/TN", TASK_NAME, "/F"], capture_output=True, text=True)
+    subprocess.run([system_program("schtasks"), "/Delete", "/TN", TASK_NAME, "/F"], capture_output=True, text=True)
 
 
 def parse_task_start_time(fields):

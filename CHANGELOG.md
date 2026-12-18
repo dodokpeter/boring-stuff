@@ -62,6 +62,17 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Security
+- Other programs are no longer started by their bare name, which Windows
+  looks up in the current folder first - often the folder of a downloaded
+  file, where a planted `ffmpeg.exe` would have run. The new
+  `core/programs.py` searches only the absolute `PATH` folders, skips the
+  current folder and accepts only `.exe` files: `git` (`prune-branches`),
+  `ffmpeg`/`ffprobe` (`joinfiles`, `mp4to3`, `splitfiles`, `shrink`, and
+  yt-dlp in `yt` through `ffmpeg_location`), `claude` (`summarizator`,
+  `translate`) and calibre's `ebook-convert` (`epubconvert`). `schtasks`
+  and the launchers' `ping` are started from `%SystemRoot%\System32`.
+  **Re-run `boring-setup taskbar` and `boring-setup explorer-menu`** so the
+  launchers in `~\.boring-stuff\wrappers` get the full `ping` path.
 - Dependencies with known vulnerabilities upgraded (issue #135):
   `pillow` 12.3.0 -> 13.0.0 (among others a heap buffer overflow in the
   JPEG decoder - `shrink`, `negative`, `clipsave` and `background` open

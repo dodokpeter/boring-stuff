@@ -3,6 +3,13 @@ from pathlib import Path
 import pytest
 
 from cases.webs import mp4to3
+from core.programs import find_program
+
+
+@pytest.fixture(autouse=True)
+def ffmpeg_on_path_or_not(monkeypatch):
+    """CI has no ffmpeg: fall back to the bare name for the mocked runs."""
+    monkeypatch.setattr(mp4to3, "require_program", lambda name, hint="": find_program(name) or name)
 
 
 def test_no_folder_exits_with_usage_error():

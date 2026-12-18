@@ -30,7 +30,7 @@ def test_a_launcher_runs_the_command_and_waits_before_closing(monkeypatch, tmp_p
         f'"{exe}" -s "%~1"',
         "echo.",
         "echo Closing in 60 seconds...",
-        "ping -n 61 127.0.0.1 >nul",
+        r"%SystemRoot%\System32\PING.EXE -n 61 127.0.0.1 >nul",
         "",
     ]
 

@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 from core.policy import ensure_allowed
+from core.programs import require_program
 from core.stats import record_usage
 
 # ffmpeg on system path
@@ -19,7 +20,10 @@ from core.stats import record_usage
 
 def extract_audio(input_path, output_path):
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["ffmpeg", "-i", str(input_path), "-y", str(output_path)], check=True)
+    subprocess.run(
+        [require_program("ffmpeg", "winget install Gyan.FFmpeg"), "-i", str(input_path), "-y", str(output_path)],
+        check=True,
+    )
 
 
 def main(argv=None):

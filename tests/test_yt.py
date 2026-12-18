@@ -1,4 +1,5 @@
 from argparse import Namespace
+from pathlib import Path
 
 import pytest
 
@@ -308,3 +309,16 @@ def test_main_cloud_exits_cleanly_when_configured_folder_not_accessible(tmp_path
         yt.main(["-c", "https://youtube.com/watch?v=abc"])
 
     assert "not accessible" in capsys.readouterr().out
+
+
+def test_yt_dlp_gets_ffmpeg_by_its_full_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(yt, "find_program", lambda name: rf"C:\ffmpeg\bin\{name}.exe")
+    opts = yt.build_ydl_opts(tmp_path, make_args(), progress_hook=lambda d: None)
+    assert opts["ffmpeg_location"] == r"C:\ffmpeg\bin\ffmpeg.exe"
+
+
+def test_without_ffmpeg_yt_dlp_goes_on_without_it_instead_of_searching(tmp_path, monkeypatch):
+    monkeypatch.setattr(yt, "find_program", lambda name: None)
+    opts = yt.build_ydl_opts(tmp_path, make_args(), progress_hook=lambda d: None)
+    location = Path(opts["ffmpeg_location"])
+    assert location.is_absolute() and not location.exists()  # yt-dlp: "does not exist! Continuing without ffmpeg"

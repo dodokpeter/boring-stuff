@@ -23,6 +23,7 @@ import tempfile
 from pathlib import Path
 
 from core.policy import ensure_allowed
+from core.programs import require_program
 from core.stats import record_usage
 
 # ffmpeg on system path - see mp4to3.py for setup notes.
@@ -67,7 +68,19 @@ def join_files(files, output_path):
     try:
         write_concat_list(files, list_path)
         subprocess.run(
-            ["ffmpeg", "-f", "concat", "-safe", "0", "-i", str(list_path), "-c", "copy", "-y", str(output_path)],
+            [
+                require_program("ffmpeg", "winget install Gyan.FFmpeg"),
+                "-f",
+                "concat",
+                "-safe",
+                "0",
+                "-i",
+                str(list_path),
+                "-c",
+                "copy",
+                "-y",
+                str(output_path),
+            ],
             check=True,
         )
     finally:

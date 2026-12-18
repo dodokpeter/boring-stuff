@@ -49,10 +49,12 @@ import yt_dlp
 from core.cloud import DEFAULT_OUTPUT_SUBFOLDER_NAME, load_cloud_folder, load_cloud_subfolder_name
 from core.configuration.user_conf import MissingConfigError
 from core.policy import ensure_allowed
+from core.programs import find_program
 from core.stats import record_usage
 
 OUTPUT_FOLDER_NAME = "output"
 AUDIO_SUBFOLDER_NAME = "audio"
+NO_FFMPEG = "ffmpeg-not-found-on-PATH"
 
 
 def build_ydl_opts(output_dir, args, progress_hook):
@@ -64,6 +66,9 @@ def build_ydl_opts(output_dir, args, progress_hook):
         "extract_flat": False,
         "progress_hooks": [progress_hook],
         "format": "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
+        # yt-dlp would start ffmpeg by name (the current folder first): give
+        # it the full path, or a missing one so it goes on without ffmpeg.
+        "ffmpeg_location": find_program("ffmpeg") or str(Path(sys.executable).parent / NO_FFMPEG),
     }
 
     if args.playlist:

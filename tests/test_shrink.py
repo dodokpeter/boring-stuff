@@ -187,7 +187,7 @@ def test_a_missing_file(tmp_path, capsys):
 
 
 def test_a_video_goes_through_ffmpeg(tmp_path, monkeypatch):
-    monkeypatch.setattr(shrink.shutil, "which", lambda _name: "ffmpeg")
+    monkeypatch.setattr(shrink, "find_program", lambda _name: "ffmpeg")
     calls = []
 
     def run(command, check):
@@ -200,7 +200,7 @@ def test_a_video_goes_through_ffmpeg(tmp_path, monkeypatch):
 
     assert copy == tmp_path / "clip_small.mp4"
     command = calls[0]
-    assert command[0] == "ffmpeg" and command[command.index("-i") + 1] == str(video)
+    assert Path(command[0]).stem == "ffmpeg" and command[command.index("-i") + 1] == str(video)
     assert command[command.index("-c:v") + 1] == "libx264"
     assert command[command.index("-crf") + 1] == "28"
     assert command[command.index("-c:a") + 1] == "aac"
@@ -208,7 +208,7 @@ def test_a_video_goes_through_ffmpeg(tmp_path, monkeypatch):
 
 
 def test_a_failed_ffmpeg_leaves_no_copy(folder, monkeypatch):
-    monkeypatch.setattr(shrink.shutil, "which", lambda _name: "ffmpeg")
+    monkeypatch.setattr(shrink, "find_program", lambda _name: "ffmpeg")
 
     def run(command, check):
         Path(command[-1]).write_bytes(b"half")
@@ -222,7 +222,7 @@ def test_a_failed_ffmpeg_leaves_no_copy(folder, monkeypatch):
 
 
 def test_an_interrupted_ffmpeg_leaves_no_copy(folder, monkeypatch):
-    monkeypatch.setattr(shrink.shutil, "which", lambda _name: "ffmpeg")
+    monkeypatch.setattr(shrink, "find_program", lambda _name: "ffmpeg")
 
     def run(command, check):
         Path(command[-1]).write_bytes(b"half")
@@ -236,7 +236,7 @@ def test_an_interrupted_ffmpeg_leaves_no_copy(folder, monkeypatch):
 
 
 def test_no_ffmpeg_is_explained(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(shrink.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(shrink, "find_program", lambda _name: None)
     video = tmp_path / "clip.mp4"
     video.write_bytes(b"x")
     assert shrink.main([str(video)]) == 1
