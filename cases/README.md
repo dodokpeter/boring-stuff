@@ -690,6 +690,14 @@ B1 where none is set) and one level above first, then the others by how far
 they are from it, the easier one first; words without a level come last.
 Nothing is left out. Each word shows its level. See issue #140.
 
+Per language (issue #145): with `vocab.<code>.folder` set, the words are also
+saved there as `YYYY-MM-DD_words_from_pc.md` (a Markdown note); a second run
+the same day adds its new words to the end of that file.
+`me.vocab-summary-email.<code>` - a key of its own under `me:` - sends that
+language's email to another address, or none with `off`: then only the file
+is saved. A language with neither an email nor a folder keeps its words
+for later.
+
 Run command:
 
     vocab-digest          (what is waiting, and whether the morning task is set up)
@@ -721,9 +729,11 @@ Configuration (in `~/.boring-stuff/BoringStuff.yml`, or Boring admin ->
 
     me:
       vocab-summary-email: you@example.com   # without it: no email
+      vocab-summary-email.de: "off"          # German: no email, only the file below
     vocab:
       digestTime: "07:00:00"
-      folder: ""            # also save each email as a .md file here (empty: off)
+      de:
+        folder: C:\Notes\German   # also save the German words here (empty: off)
       model: sonnet         # the Claude model translate asks
       languages:            # code: Slovak name - offered in translate, emails go in this order
         en: angličtina

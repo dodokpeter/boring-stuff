@@ -152,7 +152,8 @@ def install():
     print(f"Registered '{TASK_NAME}': vocab-digest emails the picked words daily at {time_of_day[:5]}.")
     print("A run missed while the PC is off or asleep happens when you log on or unlock it - once a day.")
     if not (saved_value("me.vocab-summary-email") or "").strip():
-        print("Set me.vocab-summary-email (BoringStuff.yml or Boring admin) - without it no email is sent.")
+        print("Set me.vocab-summary-email (BoringStuff.yml or Boring admin) - without it no email is sent,")
+        print("only the files of languages with a vocab.<code>.folder are saved.")
 
 
 def uninstall():
