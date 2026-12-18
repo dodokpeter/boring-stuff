@@ -146,11 +146,15 @@ def render_markdown(language, picks, today):
 
 def save_markdown(folder, language, picks, today):
     """Save the words as YYYY-MM-DD_words_from_pc.md in `folder`; when the
-    file is already there (a second run that day), add them at its end."""
+    file is already there (a second run that day), add them at its end -
+    under the language's own title when the file doesn't have it yet
+    (languages sharing a folder share the day's file)."""
     path = Path(folder) / FILE_NAME.format(today=today)
     if path.is_file():
+        has_title = f"# {subject(language, today)}\n" in path.read_text(encoding="utf-8")
+        text = markdown_words(picks) if has_title else render_markdown(language, picks, today)
         with path.open("a", encoding="utf-8", newline="\n") as file:
-            file.write("\n" + markdown_words(picks) + "\n")
+            file.write("\n" + text + "\n")
     else:
         path.write_text(render_markdown(language, picks, today) + "\n", encoding="utf-8", newline="\n")
     return path
@@ -234,9 +238,8 @@ def send_digest(today=None, send=send_with_outlook, log=print):
         picks = ordered(picks, levels()[language])
         title = subject(language, today)
         email, folder = email_for(language), folder_for(language)
-        if not email and not folder:
-            failed = True
-            log(f"{title}: not sent - its email is off and no vocab.{language}.folder is set.")
+        if not email and not folder:  # a setting, not a failure: the words wait without holding up the day
+            log(f"{title}: kept for later - no email and no vocab.{language}.folder for it.")
             continue
         try:
             if email:

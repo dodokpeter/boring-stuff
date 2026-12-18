@@ -377,26 +377,37 @@ def test_a_language_with_email_off_and_no_folder_keeps_its_words(sent):
     add_three()
     logged = []
 
-    assert digest.send_digest(TODAY, send=fake_send(sent), log=logged.append) == 1
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=logged.append) == 0  # the day still finishes
 
     assert [subject for _to, subject, _body in sent] == ["Slovíčka - taliančina - 8. 12. 2026"]
     assert {p["language"] for p in vocabulary.unsent(vocabulary.read_picks())} == {"de"}
-    assert any("vocab.de.folder" in line for line in logged)
+    assert any("kept for later" in line and "vocab.de.folder" in line for line in logged)
 
 
 def test_a_second_run_the_same_day_adds_to_the_file(tmp_path, sent):
     config(f"vocab:\n  de:\n    folder: '{tmp_path}'\n")
     add_three()
-    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 1  # Italian: nowhere to go
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0  # Italian waits
     vocabulary.add_pick(word(base="Gift", meanings=["jed"]), now=TODAY)
 
-    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 1
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0
 
     text = (tmp_path / "2026-12-08_words_from_pc.md").read_text(encoding="utf-8")
     assert text.count("# Slovíčka - nemčina") == 1  # the title is not repeated
     assert text.index("## der Tisch") < text.index(" Gift\n")
     assert text.count("## der Tisch") == 1  # sent words are not saved again
     assert sent == []
+
+
+def test_languages_sharing_a_folder_each_keep_their_title(tmp_path, sent):
+    config(f"vocab:\n  de:\n    folder: '{tmp_path}'\n  it:\n    folder: '{tmp_path}'\n")
+    add_three()
+
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=lambda _m: None) == 0
+
+    text = (tmp_path / "2026-12-08_words_from_pc.md").read_text(encoding="utf-8")
+    german, italian = text.index("# Slovíčka - nemčina"), text.index("# Slovíčka - taliančina")
+    assert german < text.index("## der Tisch") < italian < text.index("lento")
 
 
 def test_a_language_added_in_the_yaml_file_has_its_folder_there(tmp_path, sent):
