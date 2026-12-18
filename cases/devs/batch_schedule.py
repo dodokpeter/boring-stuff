@@ -44,7 +44,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from cases.devs.batch import process_queue_file
+from cases.devs.batch import inside_batch, process_queue_file
 from core.cloud import load_cloud_folder
 from core.configuration.settings import check_schedule_time, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
@@ -194,6 +194,9 @@ def run_scheduled():
     would just fail via MissingConfigError - caught below rather than
     propagating."""
     if not is_allowed("batch"):  # switched off on this device (core/policy.py)
+        return 1
+    if inside_batch():  # started from a queue line: it would run the queue again
+        print("batch-schedule --run can't start from a queued command.")
         return 1
     try:
         schedule_time = load_schedule_time()

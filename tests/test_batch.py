@@ -365,13 +365,58 @@ def test_end_to_end_with_real_noop_and_noop_fail_subprocesses(tmp_path):
 
 
 @pytest.mark.real_commands
-def test_queueable_commands_are_this_projects_console_commands_without_batch():
-    names = batch.queueable_commands()
+def test_only_the_listed_commands_can_be_queued():
+    assert batch.queueable_commands() == {"yt", "summarizator", "noop"}
 
-    assert {"yt", "noop", "config-backup", "batch-schedule"} <= names
-    assert "batch" not in names
-    assert "boring-admin" not in names  # a windowed app, not a console command
-    assert "python" not in names and "cmd" not in names
+
+def test_commands_that_start_batch_or_change_this_pc_are_never_on_the_list():
+    assert not batch.QUEUEABLE & batch.NEVER_QUEUEABLE
+    assert {"batch", "batch-schedule", "boring-setup", "config-backup", "prune-branches", "background"} <= (
+        batch.NEVER_QUEUEABLE
+    )
+
+
+@pytest.mark.real_commands
+@pytest.mark.parametrize(
+    ("line", "reason"),
+    [
+        (r"move-to -s C:\Users\me\Documents", "'move-to' can't run from the queue"),
+        ("batch-schedule --run", "batch-schedule can't be queued"),
+        ("boring-setup taskbar", "boring-setup can't be queued"),
+        ("config-backup", "config-backup can't be queued"),
+        ("prune-branches", "prune-branches can't be queued"),
+        ("background", "background can't be queued"),
+        ("stats", "'stats' can't run from the queue - only these commands do: noop, summarizator, yt"),
+    ],
+)
+def test_installed_commands_off_the_list_are_refused(line, reason):
+    result = batch.resolve_line(line)
+
+    assert isinstance(result, batch.Refused)
+    assert reason in result.reason
+
+
+def test_a_queued_command_runs_with_the_inside_batch_marker(tmp_path, monkeypatch):
+    (tmp_path / "toProcess.txt").write_text("cmd-a\n", encoding="utf-8")
+    monkeypatch.delenv(batch.IN_BATCH, raising=False)
+    calls = []
+    monkeypatch.setattr(batch.subprocess, "run", lambda args, **kw: calls.append(kw) or fake_result())
+
+    batch.process_queue_file(tmp_path)
+
+    assert calls[0]["env"][batch.IN_BATCH] == "1"
+    assert batch.IN_BATCH not in batch.os.environ  # only the child gets it
+
+
+def test_batch_refuses_to_start_inside_a_queued_run(monkeypatch, capsys):
+    monkeypatch.setenv(batch.IN_BATCH, "1")
+    monkeypatch.setattr(batch, "load_cloud_folder", lambda: pytest.fail("the queue must not be read"))
+
+    with pytest.raises(SystemExit) as exit_info:
+        batch.main([])
+
+    assert exit_info.value.code == 1
+    assert "can't start from a queued command" in capsys.readouterr().out
 
 
 @pytest.mark.real_commands
@@ -398,8 +443,8 @@ def test_split_line_keeps_quoted_words_and_windows_paths(line, words):
 @pytest.mark.parametrize(
     ("line", "reason"),
     [
-        ("calc", "'calc' is not a boring-stuff command"),
-        ("python -c print(1)", "'python' is not a boring-stuff command"),
+        ("calc", "'calc' can't run from the queue"),
+        ("python -c print(1)", "'python' can't run from the queue"),
         ("batch", "batch can't be queued"),
         ('cmd-a "unclosed', "can't read the line"),
     ],
@@ -446,8 +491,8 @@ def test_a_refused_line_is_logged_and_removed_and_the_queue_goes_on(tmp_path, mo
     assert (logs / "2026-09-01_errors.txt").read_text(encoding="utf-8") == "calc\n"
     assert (logs / "2026-09-01_processed.txt").read_text(encoding="utf-8") == "cmd-a\n"
     diagnostics = (logs / "2026-09-01_errors_logs.txt").read_text(encoding="utf-8")
-    assert "[2026-09-01 10:15:32] calc\nnot run: 'calc' is not a boring-stuff command" in diagnostics
-    assert "not run: 'calc' is not a boring-stuff command" in capsys.readouterr().out
+    assert "[2026-09-01 10:15:32] calc\nnot run: 'calc' can't run from the queue" in diagnostics
+    assert "not run: 'calc' can't run from the queue" in capsys.readouterr().out
 
 
 def test_dry_run_marks_the_lines_that_would_not_run(tmp_path, monkeypatch, capsys):
@@ -458,7 +503,7 @@ def test_dry_run_marks_the_lines_that_would_not_run(tmp_path, monkeypatch, capsy
 
     out = capsys.readouterr().out
     assert "  cmd-a\n" in out
-    assert "del /q C:/x    <- not run: 'del' is not a boring-stuff command" in out
+    assert "del /q C:/x    <- not run: 'del' can't run from the queue" in out
 
 
 @pytest.mark.real_commands

@@ -197,20 +197,26 @@ Each command's line is removed from the queue as it completes (success or
 failure), rewritten atomically after every command - a re-run picks up
 where the last one stopped instead of re-running everything.
 
-**Only boring-stuff commands run.** The queue lives in a cloud-synced
-folder, so anyone who can write to that folder must not be able to run
-just anything on this PC. Each line is split into words without a shell -
-quotes group words with spaces, but pipes, redirects, `&` and `%VARIABLES%`
-mean nothing. The first word must be a boring-stuff command (not `batch`
-itself), and it is started from the folder Boring Stuff is installed in
-(`.venv\Scripts` in a git clone),
-never looked up on `PATH`. Any other line (`git pull`, `python x.py`,
-`del ...`) is not run: it goes to the errors log with the reason, and the
-queue continues. `batch --dry-run` marks such lines in advance.
+**Only listed commands run.** The queue lives in a cloud-synced folder, so
+anyone who can write to that folder must not be able to run just anything
+on this PC. Each line is split into words without a shell - quotes group
+words with spaces, but pipes, redirects, `&` and `%VARIABLES%` mean
+nothing. The first word must be one of `yt`, `summarizator` or `noop`, and
+it is started from the folder Boring Stuff is installed in
+(`.venv\Scripts` in a git clone), never looked up on `PATH`. Commands that
+change this PC or start `batch` again (`batch`, `batch-schedule`,
+`boring-setup`, `config-backup`, `prune-branches`, `background`) are never
+on the list, and neither is `move-to` (`move-to -s <folder>` would move
+local files into the shared cloud folder). Any other line (`git pull`,
+`move-to ...`, `del ...`) is not run: it goes to the errors log with the
+reason, and the queue continues. `batch --dry-run` marks such lines in
+advance. A queued command can't start `batch` or `batch-schedule --run`
+itself: they refuse to start inside a queued run (`BORING_STUFF_IN_BATCH`).
 
     yt https://youtu.be/... -c                    runs
     summarizator "C:\My Files\report.pdf"         runs
-    git pull                                      not run - not a boring-stuff command
+    git pull                                      not run - not on the list
+    move-to -s C:\Users\me\Documents              not run - not on the list
 
 Run command:
 

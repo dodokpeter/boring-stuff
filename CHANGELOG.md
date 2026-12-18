@@ -18,6 +18,12 @@ not backfilled here.
 ## [Unreleased]
 
 ### Breaking
+- `batch` runs only `yt`, `summarizator` and `noop` from the queue, not
+  every boring-stuff command: a queued `move-to -s <local folder>` moved
+  local files into the shared cloud folder, and a queued
+  `batch-schedule --run` started copies of itself without end. Other lines
+  are logged as not run. `batch` and `batch-schedule --run` also refuse to
+  start inside a queued run.
 - `vocab.folder` is replaced by one folder per language,
   `vocab.<code>.folder` (e.g. `vocab.de.folder`), and the file is now named
   `YYYY-MM-DD_words_from_pc.md`; a second run the same day adds to it. A
