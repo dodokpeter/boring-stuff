@@ -25,7 +25,8 @@
 # reason. NEVER_QUEUEABLE commands change this PC or start batch again, so
 # they are never added. Each queued command runs with BORING_STUFF_IN_BATCH
 # set, and batch and batch-schedule --run refuse to start when it is, so a
-# queued run can never start another one.
+# queued run can never start another one. A queued summarizator reads only
+# files inside the cloud folder, and a queued yt uses no browser cookies.
 #
 # Logging, per calendar day, in <cloud.folder>/logs/ (created if missing,
 # always appended to, never truncated):
@@ -53,6 +54,7 @@ from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 
+from core.batch_guard import IN_BATCH, inside_batch
 from core.cloud import load_cloud_folder
 from core.configuration.user_conf import MissingConfigError
 from core.policy import DISTRIBUTION, ensure_allowed
@@ -68,7 +70,6 @@ QUEUEABLE = frozenset({"yt", "summarizator", "noop"})
 NEVER_QUEUEABLE = frozenset(
     {"batch", "batch-schedule", "boring-setup", "config-backup", "prune-branches", "background"}
 )
-IN_BATCH = "BORING_STUFF_IN_BATCH"  # set for the commands a queue starts
 
 
 def read_queue(queue_path):
@@ -153,11 +154,6 @@ def queueable_commands():
         if entry.dist is not None and entry.dist.name == DISTRIBUTION:
             names.add(entry.name)
     return (names & QUEUEABLE) - NEVER_QUEUEABLE
-
-
-def inside_batch():
-    """Whether this process was started by a batch queue."""
-    return bool(os.environ.get(IN_BATCH))
 
 
 def scripts_folder():
