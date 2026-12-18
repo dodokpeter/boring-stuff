@@ -212,9 +212,13 @@ local files into the shared cloud folder). Any other line (`git pull`,
 reason, and the queue continues. `batch --dry-run` marks such lines in
 advance. A queued command can't start `batch` or `batch-schedule --run`
 itself: they refuse to start inside a queued run (`BORING_STUFF_IN_BATCH`).
+A queued `summarizator` reads only files inside the cloud folder (full
+paths; `--collect` is refused), and a queued `yt` uses no browser cookies
+(`--browser` is refused).
 
-    yt https://youtu.be/... -c                    runs
-    summarizator "C:\My Files\report.pdf"         runs
+    yt https://youtu.be/... -c                    runs, without browser cookies
+    summarizator "G:\My Drive\boring-stuff\a.pdf"  runs - inside the cloud folder
+    summarizator "C:\My Files\report.pdf"         not run - outside the cloud folder
     git pull                                      not run - not on the list
     move-to -s C:\Users\me\Documents              not run - not on the list
 

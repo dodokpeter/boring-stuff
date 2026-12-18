@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from cases.webs import yt
+from core.batch_guard import IN_BATCH
 
 
 def make_args(**overrides):
@@ -322,3 +323,52 @@ def test_without_ffmpeg_yt_dlp_goes_on_without_it_instead_of_searching(tmp_path,
     opts = yt.build_ydl_opts(tmp_path, make_args(), progress_hook=lambda d: None)
     location = Path(opts["ffmpeg_location"])
     assert location.is_absolute() and not location.exists()  # yt-dlp: "does not exist! Continuing without ffmpeg"
+
+
+# --- a queued run (batch) never uses browser cookies ---
+
+
+def test_queued_run_builds_options_without_cookies(tmp_path, monkeypatch):
+    monkeypatch.setenv(IN_BATCH, "1")
+
+    opts = yt.build_ydl_opts(tmp_path, make_args(browser="chrome"), progress_hook=lambda d: None)
+
+    assert "cookiesfrombrowser" not in opts
+    assert opts["js_runtimes"] == {"deno": {}}
+    assert opts["remote_components"] == {"ejs:github"}
+
+
+def test_queued_run_downloads_without_cookies(tmp_path, monkeypatch):
+    monkeypatch.setenv(IN_BATCH, "1")
+    monkeypatch.setattr(yt.Path, "home", lambda: tmp_path)
+    url = "https://youtube.com/watch?v=abc"
+    fake = make_fake_ydl_class({url: [tmp_path / ".boring-stuff" / "output" / "V" / "V.mp4"]})
+    monkeypatch.setattr(yt, "yt_dlp", type("m", (), {"YoutubeDL": fake}))
+
+    yt.main([url])
+
+    assert "cookiesfrombrowser" not in fake.instances[0].opts
+
+
+def test_queued_run_refuses_an_explicit_browser(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv(IN_BATCH, "1")
+    monkeypatch.setattr(yt.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(yt, "yt_dlp", None)  # nothing may be downloaded
+
+    with pytest.raises(SystemExit) as exc_info:
+        yt.main(["--browser", "chrome", "https://youtube.com/watch?v=abc"])
+
+    assert exc_info.value.code == 1
+    assert "--browser" in capsys.readouterr().out
+
+
+def test_outside_a_queued_run_cookies_come_from_chrome_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv(IN_BATCH, raising=False)
+    monkeypatch.setattr(yt.Path, "home", lambda: tmp_path)
+    url = "https://youtube.com/watch?v=abc"
+    fake = make_fake_ydl_class({url: [tmp_path / ".boring-stuff" / "output" / "V" / "V.mp4"]})
+    monkeypatch.setattr(yt, "yt_dlp", type("m", (), {"YoutubeDL": fake}))
+
+    yt.main([url])
+
+    assert fake.instances[0].opts["cookiesfrombrowser"] == ("chrome",)

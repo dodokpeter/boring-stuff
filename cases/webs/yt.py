@@ -46,6 +46,7 @@ from pathlib import Path
 
 import yt_dlp
 
+from core.batch_guard import inside_batch
 from core.cloud import DEFAULT_OUTPUT_SUBFOLDER_NAME, load_cloud_folder, load_cloud_subfolder_name
 from core.configuration.user_conf import MissingConfigError
 from core.policy import ensure_allowed
@@ -55,6 +56,7 @@ from core.stats import record_usage
 OUTPUT_FOLDER_NAME = "output"
 AUDIO_SUBFOLDER_NAME = "audio"
 NO_FFMPEG = "ffmpeg-not-found-on-PATH"
+DEFAULT_BROWSER = "chrome"
 
 
 def build_ydl_opts(output_dir, args, progress_hook):
@@ -79,10 +81,15 @@ def build_ydl_opts(output_dir, args, progress_hook):
         # shared output root.
         ydl_opts["outtmpl"] = str(output_dir / "%(title)q" / "%(title)q.%(ext)s")
 
-    if args.browser:
+    # YouTube needs a JavaScript runtime and yt-dlp's challenge solver to
+    # offer all formats - with or without cookies.
+    ydl_opts["js_runtimes"] = {"deno": {}}
+    ydl_opts["remote_components"] = {"ejs:github"}
+
+    # A queued run (batch) never uses this PC's browser logins: the queue
+    # file is in the cloud folder, written by whoever can write there.
+    if args.browser and not inside_batch():
         ydl_opts["cookiesfrombrowser"] = (args.browser,)
-        ydl_opts["js_runtimes"] = {"deno": {}}
-        ydl_opts["remote_components"] = {"ejs:github"}
 
     if args.audio:
         # keepvideo=True stops FFmpegExtractAudio from deleting the source
@@ -166,8 +173,19 @@ def main(argv=None):
     parser.add_argument(
         "-c", "--cloud", action="store_true", help="Move the content folder to the configured cloud folder afterward"
     )
-    parser.add_argument("--browser", help="Browser to take cookies from (chrome, firefox, edge)", default="chrome")
+    parser.add_argument(
+        "--browser",
+        help=f"Browser to take cookies from (chrome, firefox, edge; default {DEFAULT_BROWSER}) - "
+        "never in a queued run (batch)",
+    )
     args = parser.parse_args(argv)
+
+    if inside_batch():
+        if args.browser is not None:
+            print("Not downloaded: --browser can't be used from a queued run - it never uses browser cookies.")
+            sys.exit(1)
+    elif args.browser is None:
+        args.browser = DEFAULT_BROWSER
 
     cloud_root = None
     output_subfolder_name = None

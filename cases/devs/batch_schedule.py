@@ -44,7 +44,8 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from cases.devs.batch import inside_batch, process_queue_file
+from cases.devs.batch import process_queue_file
+from core.batch_guard import inside_batch
 from core.cloud import load_cloud_folder
 from core.configuration.settings import check_schedule_time, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value

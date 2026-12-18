@@ -62,6 +62,8 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Security
+- `batch`: a queued `summarizator` reads only files inside the cloud folder,
+  and a queued `yt` uses no browser cookies (`--browser` is refused there).
 - Other programs are no longer started by their bare name, which Windows
   looks up in the current folder first - often the folder of a downloaded
   file, where a planted `ffmpeg.exe` would have run. The new

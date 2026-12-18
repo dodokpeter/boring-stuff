@@ -15,6 +15,7 @@ import pytest
 
 from cases.devs import summarizator
 from core import stats
+from core.batch_guard import IN_BATCH
 from core.configuration import user_conf
 
 DETECTION_PREFIX = "Language detection only"
@@ -686,3 +687,78 @@ def test_implausible_detection_reply_falls_back_to_the_document_instruction(tmp_
     summarizator.summarize_file(path)
 
     assert "Output language: the same language as the document" in claude.prompts[0]
+
+
+# --- a queued run (batch) reads only files in the cloud folder ----------------------
+
+
+@pytest.fixture
+def queued(tmp_path, monkeypatch):
+    """A queued run: BORING_STUFF_IN_BATCH set, cloud folder in tmp_path."""
+    cloud = tmp_path / "cloud"
+    cloud.mkdir()
+    monkeypatch.setenv(IN_BATCH, "1")
+    monkeypatch.setattr(summarizator, "load_cloud_folder", lambda: cloud)
+    return cloud
+
+
+def write(path, text="Some text."):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def assert_refused(argv, claude, capsys, tmp_path, message):
+    with pytest.raises(SystemExit) as exc_info:
+        summarizator.main(argv)
+    assert exc_info.value.code == 1
+    assert message in capsys.readouterr().out
+    assert claude.calls == []
+    assert not list(tmp_path.rglob("*summary*.md"))
+
+
+def test_queued_run_summarizes_files_inside_the_cloud_folder(queued, claude):
+    a = write(queued / "a.txt")
+    b = write(queued / "sub" / "b.txt")
+
+    summarizator.main([str(a), str(b)])
+
+    assert claude.prompts
+    assert list(queued.glob("*summary*.md"))
+
+
+def test_queued_run_refuses_when_one_path_is_outside(queued, claude, capsys, tmp_path):
+    inside = write(queued / "a.txt")
+    private = write(tmp_path / "private" / "secret.txt")
+
+    assert_refused([str(inside), str(private)], claude, capsys, tmp_path, "is outside")
+
+
+def test_queued_run_refuses_a_relative_path(queued, claude, capsys, tmp_path, monkeypatch):
+    write(queued / "a.txt")
+    monkeypatch.chdir(queued)
+
+    assert_refused(["a.txt"], claude, capsys, tmp_path, "is not a full path")
+
+
+def test_queued_run_refuses_dot_dot_out_of_the_cloud_folder(queued, claude, capsys, tmp_path):
+    write(tmp_path / "private" / "secret.txt")
+    sneaky = queued / ".." / "private" / "secret.txt"
+
+    assert_refused([str(sneaky)], claude, capsys, tmp_path, "is outside")
+
+
+def test_queued_run_refuses_collect(queued, claude, capsys, tmp_path):
+    path = write(queued / "a.txt")
+
+    assert_refused(["--collect", str(path)], claude, capsys, tmp_path, "--collect")
+
+
+def test_outside_a_queued_run_any_folder_still_works(tmp_path, claude, monkeypatch):
+    monkeypatch.delenv(IN_BATCH, raising=False)
+    monkeypatch.setattr(summarizator, "load_cloud_folder", lambda: tmp_path / "cloud")
+    path = write(tmp_path / "private" / "doc.txt")
+
+    summarizator.main([str(path)])
+
+    assert (tmp_path / "private" / "doc - summary.md").is_file()

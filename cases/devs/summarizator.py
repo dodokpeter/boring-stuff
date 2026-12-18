@@ -78,8 +78,10 @@ from pathlib import Path
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
+from core.batch_guard import inside_batch
+from core.cloud import load_cloud_folder
 from core.configuration.settings import read, setting
-from core.configuration.user_conf import config_directory, create_config_path, load_config
+from core.configuration.user_conf import MissingConfigError, config_directory, create_config_path, load_config
 from core.files import unique_path
 from core.policy import ensure_allowed
 from core.programs import find_program
@@ -1265,6 +1267,28 @@ def parse_paths(arguments):
     return [Path(argument) for argument in arguments]
 
 
+def queued_run_refusal(paths):
+    """In a batch queue run, the reason these paths can't be summarized, or
+    None. The queue file is in the cloud folder, so whoever writes it may
+    only have files read that are already in the cloud folder - never a
+    local document, and never one whose summary would land in the cloud
+    folder next to the first path."""
+    try:
+        cloud_folder = load_cloud_folder().resolve()
+    except (MissingConfigError, OSError) as error:
+        return f"Not summarized: the cloud folder is not set up ({error})."
+    for path in paths:
+        if not path.is_absolute():
+            return f"Not summarized: {path} is not a full path - a queued run reads only files in {cloud_folder}."
+        try:
+            inside = path.resolve().is_relative_to(cloud_folder)
+        except OSError:
+            inside = False
+        if not inside:
+            return f"Not summarized: {path} is outside {cloud_folder} - a queued run reads only files there."
+    return None
+
+
 # --- collecting an Explorer multi-selection (--collect) ----------------------
 # Explorer starts the menu command once per selected file. The first
 # process to start takes a lock and becomes the collector; every other one
@@ -1462,6 +1486,9 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
+    if args.collect and inside_batch():
+        print("Not summarized: --collect can't be used from a queued run.")
+        sys.exit(1)
     if args.collect:
         paths = collect(Path(" ".join(args.path)))
         if paths is None:
@@ -1469,6 +1496,10 @@ def main(argv=None):
             sys.exit(HANDED_OVER_EXIT_CODE)
     else:
         paths = parse_paths(args.path)
+        refusal = queued_run_refusal(paths) if inside_batch() else None
+        if refusal:
+            print(refusal)
+            sys.exit(1)
 
     ensure_allowed("summarizator")
     record_usage("summarizator")
