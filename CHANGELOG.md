@@ -367,6 +367,19 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `translate`: with nothing highlighted it sent whatever was on the
+  clipboard (a copied password, too) to Claude. Now nothing is sent and
+  the window says nothing is highlighted (issue #150).
+- `translate`: a result in a language that isn't one of yours could still
+  be added with Enter. It can't any more (issue #150).
+- `vocab-digest`: a damaged line in `vocabulary.jsonl` was deleted the next
+  time the file was rewritten. It is now kept as it is (issue #150).
+- `vocab-digest`: a word whose letters also appear in an escape (`amp` in
+  "Rock & roll ... amp") was put in bold inside `&amp;` (issue #150).
+- `vocab-digest`: an error in the scheduled run was lost, and a failure to
+  mark the words sent after the email went out stopped the other languages
+  without a log line. Both are logged now, and the other languages still
+  go (issue #150).
 - Boring admin: two rows for one command (hotkeys) or one language code
   (languages, levels) were merged into one on saving, and the other was
   lost without a word. Such rows are now shown as an error and block
