@@ -77,10 +77,8 @@ def highlighted_text(clipboard=None, sleep=time.sleep):
     copied (nothing highlighted, a window that doesn't copy) - the
     clipboard's own text and False."""
     if clipboard is None:
-        if sys.platform != "win32":  # no Ctrl+C to press: the clipboard is all there is
-            import pyperclip
-
-            return pyperclip.paste() or "", False
+        if sys.platform != "win32":  # no Ctrl+C to press - and the clipboard alone is never sent
+            return "", False
         clipboard = Clipboard()
     wait(lambda: not clipboard.keys_down(), RELEASE_WAIT, sleep=sleep)
     before_text = clipboard.text()

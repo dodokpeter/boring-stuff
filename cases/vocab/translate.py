@@ -15,10 +15,13 @@
 #   B        open the word in an online dictionary
 #   Esc      close
 #
-# The highlighted text is sent to Claude: don't use it on confidential text.
-# When nothing gets copied (nothing highlighted), nothing is sent - not even
-# what is already on the clipboard.
+# What the window puts on the clipboard for Ctrl+C is sent to Claude: don't
+# use it on confidential text. Some editors (VS Code, JetBrains IDEs) copy the
+# whole current line when nothing is selected - that line is sent too. When
+# Ctrl+C copies nothing, nothing is sent - never what is already on the
+# clipboard. Windows only: elsewhere there is no Ctrl+C to press.
 
+import sys
 import threading
 import webbrowser
 from pathlib import Path
@@ -370,6 +373,9 @@ def main(argv=None):
     """Started by translate.exe, a gui-script with no console: an error is
     shown in a message box."""
     ensure_allowed("translate", window=True)
+    if sys.platform != "win32":
+        messagebox.showerror(TITLE, "translate works only on Windows - it copies the highlighted text with Ctrl+C.")
+        sys.exit(1)
     record_usage("translate")
     text, copied = selection.highlighted_text()  # before a window takes the focus away
     if not copied:  # nothing highlighted: never send what happens to be on the clipboard (issue #150)

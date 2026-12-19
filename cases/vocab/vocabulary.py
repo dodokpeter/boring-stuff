@@ -76,7 +76,7 @@ def read_picks():
         return []
     known = languages()
     picks = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in file_lines(path):
         try:
             pick = json.loads(line)
         except json.JSONDecodeError:
@@ -88,6 +88,13 @@ def read_picks():
 
 class RawLine(str):
     """A line of the file that isn't valid JSON: written back as it was."""
+
+
+def file_lines(path):
+    """The file's lines, split on "\n" only: splitlines() would also split a
+    pick at a U+2028, U+2029 or U+0085 inside one of its strings (a copied
+    sentence), which json.dumps(ensure_ascii=False) leaves as it is."""
+    return [line.rstrip("\r") for line in path.read_text(encoding="utf-8").split("\n")]
 
 
 def write_picks(picks):
@@ -157,7 +164,7 @@ def read_picks_keeping_everything():
     if not path.is_file():
         return []
     kept = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in file_lines(path):
         if not line.strip():
             continue
         try:

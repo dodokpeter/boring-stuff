@@ -662,9 +662,12 @@ Run command (a windowed app, no console): `translate`
 
 - It copies the highlighted text (it presses Ctrl+C once the hotkey's keys
   are let go) and then puts back the text that was in the clipboard. A
-  picture or files in the clipboard are not put back. With nothing
-  highlighted, nothing is sent: the window says so, and the clipboard's
-  own text is never translated (it may be a copied password).
+  picture or files in the clipboard are not put back. What the window
+  copies for Ctrl+C is what is sent to Claude: VS Code and JetBrains IDEs
+  copy the whole current line when nothing is selected, so that line is
+  sent too. When Ctrl+C copies nothing, nothing is sent: the window says
+  nothing is highlighted, and the clipboard's own text is never
+  translated (it may be a copied password). Windows only.
 - A **word** (up to 3 words) shows its base form (*ging* -> *gehen*), the
   article and plural of a German or Italian noun (*der Tisch*, *pl. die
   Tische*), 1-3 Slovak meanings and an example sentence.
