@@ -38,6 +38,13 @@ EXPECTED_KEYS = {
     "vocab.dictionaries.en",
     "vocab.dictionaries.de",
     "vocab.dictionaries.it",
+    "leadsAT.query",
+    "leadsAT.cpv",
+    "leadsAT.keywords",
+    "leadsAT.recipients",
+    "leadsAT.lookbackDays",
+    "leadsAT.emptyDraft",
+    "leadsAT.time",
 }
 
 

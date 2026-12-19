@@ -287,6 +287,8 @@ Run command:
     boring-setup taskbar [--uninstall]
     boring-setup explorer-menu [--uninstall]
     boring-setup hotkeys [--uninstall]
+    boring-setup vocab [--uninstall]     (the morning vocab-digest task)
+    boring-setup leadsAT [--uninstall]   (the daily leadsAT task)
 
 #### Config-backup
 Backs up the boring-stuff settings to the cloud folder and restores them,
@@ -798,6 +800,53 @@ joined, then the output path.
 Also available as "Join files (joinfiles)" in the File Explorer
 right-click menu on folders - e.g. on the `<name> - parts` folder
 `splitfiles` writes, to put a split file back together.
+
+#### LeadsAT
+New public IT tenders in Austria (focus: Vienna) from TED, the EU's
+Tenders Electronic Daily, as an Outlook **draft** with a CSV attached
+(issue #163). Nothing is sent: the draft waits in Outlook's Drafts folder,
+subject `Summary leads for AT YYYY-MM-DD`, with `leadsAT.recipients` filled
+in.
+
+Run command:
+
+    leadsAT                 (search and make the draft now)
+    leadsAT --lookback 30   (search the last 30 days instead of leadsAT.lookbackDays)
+    leadsAT --dry-run       (print the list - no draft, nothing remembered)
+    leadsAT --status        (the query, keywords, recipients and the daily task)
+
+It asks TED's anonymous Search API v3 (no key needed) for
+`leadsAT.query` - by default Austrian buyers, the CPV codes in
+`leadsAT.cpv` (72000000 IT services, 48000000 software, sub-codes
+included), open competitions - OR the same CPV codes performed in Vienna
+(NUTS AT13) whoever the buyer is, published in the last
+`leadsAT.lookbackDays` days (default 3). Each tender's score is how many of
+`leadsAT.keywords` its title has (whole words, any case). The draft lists
+the tenders by score, then submission deadline, with title and TED link,
+buyer, deadline, estimated value, procedure and CPV codes, and marks the
+ones performed in Vienna. The attached CSV has the same columns for Excel
+(`;` between columns, UTF-8).
+
+A tender that was in a draft is remembered in
+`~/.boring-stuff/leadsAT-seen.json` (for a year) and never shown again, so
+a second run the same day adds nothing. With nothing new, no draft is made
+- or a one-line "no new tenders" draft with `leadsAT.emptyDraft: on`. When
+TED can't be reached or answers with an error (a rate limit or server
+error is retried 3 times, waiting longer each time), no draft is made and
+nothing is remembered: a half list is never drafted. Change the query,
+CPV codes, keywords or recipients in `BoringStuff.yml` (or Boring admin) -
+no code change. Tenders below the EU thresholds aren't on TED and aren't
+found. Needs Outlook (classic) on Windows; `--dry-run` works anywhere.
+
+Each day, once set up:
+
+    boring-setup leadsAT             (--uninstall removes it)
+
+It registers the Windows scheduled task `BoringStuffLeadsAT`, which runs
+daily at `leadsAT.time` (default 08:00) while you're logged on, and also on
+logon and unlock, so a day the PC was off is caught up. One draft a day,
+never before `leadsAT.time`; a failed run is tried again at the next logon
+or unlock. Messages go to `~/.boring-stuff/leadsAT.log`.
 
 #### Mp4to3
 Extract mp3 audio from an .mp4 file, or every .mp4 file already sitting in
