@@ -106,6 +106,37 @@ def check_optional_email(value):
         raise ValueError(f"'{value}' is not an email address.")
 
 
+def check_optional_emails(value):
+    """Empty (none) or email addresses separated by ; or ,."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return
+    if not isinstance(value, str):
+        raise ValueError(f"'{value}' is not a list of email addresses.")
+    for part in re.split(r"[;,]", value):
+        if part.strip() and not EMAIL_PATTERN.match(part.strip()):
+            raise ValueError(f"'{part.strip()}' is not an email address - separate addresses with ;")
+
+
+CPV_CODE = re.compile(r"^\d{8}$")
+
+
+def check_cpv_codes(value):
+    """One or more 8-digit CPV codes, separated by spaces or commas."""
+    codes = re.split(r"[\s,;]+", str(value or "").strip())
+    if not value or not str(value).strip() or not all(CPV_CODE.match(code) for code in codes):
+        raise ValueError(f"'{value}' must be 8-digit CPV codes separated by spaces, e.g. 72000000 48000000.")
+
+
+def check_optional_text(value):
+    if value is not None and not isinstance(value, str):
+        raise ValueError(f"'{value}' must be text.")
+
+
+def check_on_off(value):
+    if str(value).strip().lower() not in ("on", "off"):
+        raise ValueError(f"'{value}' must be on or off.")
+
+
 def check_optional_folder(value):
     """Empty (off) or an accessible directory."""
     if value is None or (isinstance(value, str) and not value.strip()):
@@ -514,7 +545,78 @@ VOCAB_SETTINGS = (
     ),
 )
 
-SETTINGS = SETTINGS + VOCAB_SETTINGS
+LEADS_SETTINGS = (
+    Setting(
+        "leadsAT.query",
+        TEXT,
+        "buyer-country IN (AUT) AND classification-cpv IN ({cpv}) AND form-type IN (competition)",
+        "Tender search query",
+        "TED expert-search query of leadsAT; {cpv} is replaced by the CPV codes. The same CPV codes "
+        "performed in Vienna (NUTS AT13) and the publication date are added by leadsAT.",
+        ("leadsAT",),
+        check_not_empty,
+    ),
+    Setting(
+        "leadsAT.cpv",
+        TEXT,
+        "72000000 48000000",
+        "Tender CPV codes",
+        "CPV codes leadsAT searches, separated by spaces (a code includes its sub-codes): "
+        "72000000 IT services, 48000000 software.",
+        ("leadsAT",),
+        check_cpv_codes,
+    ),
+    Setting(
+        "leadsAT.keywords",
+        TEXT,
+        "Java, .NET, Cloud, Azure, AWS, SAP, Data, Daten, KI, AI, Banking, DORA, Wartung, Softwareentwicklung",
+        "Tender keywords",
+        "Comma-separated words (German and English); a tender's score is how many of them its title has.",
+        ("leadsAT",),
+        check_optional_text,
+    ),
+    Setting(
+        "leadsAT.recipients",
+        TEXT,
+        "",
+        "Tender draft recipients",
+        "Filled in as the To of leadsAT's Outlook draft, separated by ; - empty: fill them in yourself.",
+        ("leadsAT",),
+        check_optional_emails,
+    ),
+    Setting(
+        "leadsAT.lookbackDays",
+        NUMBER,
+        3,
+        "Tender lookback days",
+        "leadsAT searches tenders published in the last this many days; ones already in a draft are left out.",
+        ("leadsAT",),
+        check_positive_whole_number,
+        minimum=1,
+    ),
+    Setting(
+        "leadsAT.emptyDraft",
+        CHOICE_OR_TEXT,
+        "off",
+        "Draft when no tenders",
+        "on: leadsAT makes a one-line 'no new tenders' draft when it finds nothing new; off: no draft.",
+        ("leadsAT",),
+        check_on_off,
+        choices=("off", "on"),
+    ),
+    Setting(
+        "leadsAT.time",
+        TIME,
+        "08:00:00",
+        "Tender draft time",
+        "When Windows Task Scheduler runs leadsAT each day (HH:MM:00); a run missed while the PC was off "
+        "happens at the next logon or unlock. Apply with boring-setup leadsAT.",
+        ("leadsAT",),
+        check_schedule_time,
+    ),
+)
+
+SETTINGS = SETTINGS + VOCAB_SETTINGS + LEADS_SETTINGS
 
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 

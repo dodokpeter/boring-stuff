@@ -82,6 +82,12 @@ not backfilled here.
   2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
 
 ### Added
+- `leadsAT` (issue #163): new public IT tenders in Austria (focus: Vienna)
+  from TED's Search API, as an Outlook draft "Summary leads for AT
+  YYYY-MM-DD" with a CSV attached - never sent. Scored by keywords, sorted
+  by score then deadline, never the same tender twice. Query, CPV codes,
+  keywords, recipients, lookback and time are `leadsAT.*` settings.
+  `boring-setup leadsAT` registers the daily task `BoringStuffLeadsAT`.
 - `vocab-digest`: `me.vocab-summary-email.<code>` sends one language's email
   to another address, or none with `off` - only its file is saved
   (issue #145).
