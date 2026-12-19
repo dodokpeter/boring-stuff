@@ -82,6 +82,21 @@ def test_a_damaged_line_is_skipped_and_kept():
     assert len(vocabulary.read_picks()) == 1
     vocabulary.mark_sent([vocabulary.read_picks()[0]["id"]], TODAY)
     assert vocabulary.read_picks()[0]["sent"]
+    assert path.read_text(encoding="utf-8").splitlines()[-1] == "not json"  # still there
+
+
+def test_set_levels_keeps_a_damaged_line_where_it_was():
+    vocabulary.add_pick(word(), now=TODAY)
+    path = vocabulary.vocabulary_path()
+    first = path.read_text(encoding="utf-8")
+    path.write_text('{"broken": \n' + first, encoding="utf-8")
+    pick_id = vocabulary.read_picks()[0]["id"]
+
+    vocabulary.set_levels({pick_id: "B2"})
+
+    lines = path.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == '{"broken": '
+    assert vocabulary.read_picks()[0]["level"] == "B2"
 
 
 def test_a_saved_value_or_its_default():
@@ -333,6 +348,37 @@ def test_a_failed_email_keeps_its_words_for_the_next_run(sent):
     assert any("Outlook is not available" in line for line in logged)
 
 
+def test_a_failure_to_mark_words_sent_is_logged_and_the_other_languages_still_go(sent, monkeypatch):
+    config("me:\n  vocab-summary-email: me@example.com\n")
+    add_three()
+    real_mark_sent = digest.mark_sent
+
+    def mark_sent(ids, now=None):
+        if len(sent) == 1:  # the German email has gone out
+            raise PermissionError("the file is in use")
+        real_mark_sent(ids, now)
+
+    monkeypatch.setattr(digest, "mark_sent", mark_sent)
+    logged = []
+
+    assert digest.send_digest(TODAY, send=fake_send(sent), log=logged.append) == 1
+
+    assert len(sent) == 2  # Italian went out too
+    assert any("sent, but not marked sent" in line and "in use" in line for line in logged)
+    assert {p["language"] for p in vocabulary.unsent(vocabulary.read_picks())} == {"de"}
+
+
+def test_an_error_in_the_scheduled_run_is_logged():
+    logged = []
+
+    def run():
+        raise PermissionError("the file is in use")
+
+    assert digest.logged_scheduled_run(run=run, log=logged.append) == 1
+    assert "Scheduled run stopped" in logged[0] and "PermissionError: the file is in use" in logged[0]
+    assert digest.logged_scheduled_run(run=lambda: 0, log=logged.append) == 0
+
+
 def test_the_words_are_saved_to_the_languages_folder(tmp_path, sent):
     folder = tmp_path / "nemcina"
     folder.mkdir()
@@ -475,6 +521,13 @@ def test_a_word_on_its_own_shows_only_the_example():
 def test_the_whole_word_is_marked_before_a_part_of_a_longer_one(sentence, marked_word, expected):
     pick = word(word=marked_word, context=sentence, context_sk="x")
     assert f"<i>{expected}</i>" in digest.render_html("de", [pick], TODAY)
+
+
+def test_the_marked_word_never_lands_inside_an_escape():
+    pick = word(word="amp", context="Rock & roll needs an amp.", context_sk="x")
+    assert "<i>Rock &amp; roll needs an <b>amp</b>.</i>" in digest.render_html("de", [pick], TODAY)
+    pick = word(word="lt", context="a < b, lt", context_sk="x")
+    assert "<i>a &lt; b, <b>lt</b></i>" in digest.render_html("de", [pick], TODAY)
 
 
 def test_a_sentence_without_the_word_in_it_is_shown_unmarked():

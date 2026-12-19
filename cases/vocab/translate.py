@@ -16,6 +16,8 @@
 #   Esc      close
 #
 # The highlighted text is sent to Claude: don't use it on confidential text.
+# When nothing gets copied (nothing highlighted), nothing is sent - not even
+# what is already on the clipboard.
 
 import threading
 import webbrowser
@@ -281,6 +283,7 @@ class TranslateApp(ctk.CTk):
         language = result["language"]
         self.show_language(language)
         if language not in self.known:
+            self.words = []  # not one of your languages: nothing to add, Enter included
             self.translation.configure(text=result["translation"])
             self.set_status("Not one of your languages - pick its language above to add it.", MUTED)
             return
@@ -368,7 +371,9 @@ def main(argv=None):
     shown in a message box."""
     ensure_allowed("translate", window=True)
     record_usage("translate")
-    text, _copied = selection.highlighted_text()  # before a window takes the focus away
+    text, copied = selection.highlighted_text()  # before a window takes the focus away
+    if not copied:  # nothing highlighted: never send what happens to be on the clipboard (issue #150)
+        text = ""
     single_instance.set_app_id(APP_ID)  # the taskbar shows the B icon, not Python's
     try:
         ctk.set_appearance_mode("system")

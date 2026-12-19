@@ -26,6 +26,7 @@ import argparse
 import html
 import re
 import sys
+import traceback
 from datetime import date, datetime, time
 from pathlib import Path
 
@@ -71,18 +72,20 @@ def details(pick):
     return ", ".join(part for part in parts if part)
 
 
-def marked(text, word, start, end):
+def marked(text, word, start, end, escape=str):
     """`text` with the first `word` in it (any case) put between start and
-    end - text is already escaped for its format. A whole word wins over the
-    same letters inside a longer one ("Tisch", not "Tischler"); only without
-    a whole word is a part of one marked."""
-    if not word:
-        return text
-    found = re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE)
-    found = found or re.search(re.escape(word), text, re.IGNORECASE)
+    end, each piece escaped for its format by `escape`. The word is found in
+    the raw text, so it never lands inside an escape ("&amp;", issue #150).
+    A whole word wins over the same letters inside a longer one ("Tisch",
+    not "Tischler"); only without a whole word is a part of one marked."""
+    found = None
+    if word:
+        found = re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.IGNORECASE)
+        found = found or re.search(re.escape(word), text, re.IGNORECASE)
     if not found:
-        return text
-    return f"{text[: found.start()]}{start}{found.group(0)}{end}{text[found.end() :]}"
+        return escape(text)
+    before, match, after = text[: found.start()], found.group(0), text[found.end() :]
+    return f"{escape(before)}{start}{escape(match)}{end}{escape(after)}"
 
 
 def intro(language, picks):
@@ -97,7 +100,7 @@ def render_html(language, picks, today):
         for index, (text, sk) in enumerate(examples(pick)):
             shown = html.escape(text)
             if index == 0 and pick.get("context"):  # the highlighted sentence: the word in bold
-                shown = marked(shown, html.escape(pick.get("word", "")), "<b>", "</b>")
+                shown = marked(text, pick.get("word", ""), "<b>", "</b>", html.escape)
             lines.append(f"<i>{shown}</i>" + (f"<br>{html.escape(sk)}" if sk else ""))
         rows.append(
             "<tr>"
@@ -250,7 +253,12 @@ def send_digest(today=None, send=send_with_outlook, log=print):
             failed = True
             log(f"{title}: not sent - {error}")
             continue
-        mark_sent([pick["id"] for pick in picks], today)
+        try:
+            mark_sent([pick["id"] for pick in picks], today)
+        except Exception as error:  # noqa: BLE001 - e.g. a sync client holding the file
+            failed = True
+            log(f"{title}: sent, but not marked sent - it may be sent again next time: {error}")
+            continue
         where = [f"sent to {email}"] if email else []
         where += [f"saved to {saved.name}"] if folder else []
         log(f"{title}: {len(picks)} {words_label(len(picks))} " + " and ".join(where))
@@ -320,6 +328,18 @@ def scheduled_run(now=None, send=send_with_outlook, log=None):
     return code
 
 
+def logged_scheduled_run(run=None, log=None):
+    """scheduled_run(), with any error written to the log: the task runs
+    under pythonw, where a traceback is lost (issue #150)."""
+    run = run or scheduled_run
+    log = log or log_to_file
+    try:
+        return run()
+    except Exception:  # noqa: BLE001 - the log is the only place it can go
+        log("Scheduled run stopped:\n" + traceback.format_exc().rstrip())
+        return 1
+
+
 def log_to_file(message):
     """The scheduled run has no console: its messages go to a log file."""
     path = config_directory() / LOG_NAME
@@ -341,7 +361,7 @@ def main(argv=None):
     if args.run:  # no console here - nothing may prompt or print
         if not is_allowed("vocab-digest"):
             sys.exit(1)
-        sys.exit(scheduled_run())
+        sys.exit(logged_scheduled_run())
 
     ensure_allowed("vocab-digest")
     record_usage("vocab-digest")

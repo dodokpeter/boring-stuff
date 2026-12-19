@@ -89,12 +89,13 @@ def test_an_error_is_shown(open_app):
 
 
 def test_another_language_cant_be_added(open_app):
+    table = {**TISCH, "language": "other", "base": "table", "article": ""}
     window, added, _opened = open_app(
-        "table", {"language": "other", "kind": "word", "translation": "stôl", "words": []}
+        "table", {"language": "other", "kind": "word", "translation": "stôl", "words": [table]}
     )
     assert "pick its language" in window.status.cget("text")
     assert window.language_menu.get() == "Pick the language"
-    window.add_current()
+    window.add_current()  # what Enter does, although the Add button is off
     assert added == []
 
 
@@ -150,3 +151,32 @@ def test_the_card_shows_the_level_first():
     word = {**TISCH, "level": "A1", "part_of_speech": "podstatné meno", "plural": "die Tische"}
     assert word_details(word) == "A1, podstatné meno, pl. die Tische"
     assert word_details(TISCH) == ""
+
+
+@pytest.mark.parametrize(("copied", "sent"), [(True, "Tisch"), (False, "")])
+def test_main_sends_only_the_highlighted_text_never_the_clipboard(monkeypatch, copied, sent):
+    from cases.vocab import translate
+
+    started = []
+
+    class FakeApp:
+        def __init__(self, text, position=None):
+            started.append(text)
+
+        def start(self):
+            pass
+
+        def mainloop(self):
+            pass
+
+    monkeypatch.setattr(translate.selection, "highlighted_text", lambda: ("Tisch", copied))
+    monkeypatch.setattr(translate, "TranslateApp", FakeApp)
+    monkeypatch.setattr(translate, "ensure_allowed", lambda *a, **k: None)
+    monkeypatch.setattr(translate, "record_usage", lambda name: None)
+    monkeypatch.setattr(translate.single_instance, "set_app_id", lambda app_id: None)
+    monkeypatch.setattr(translate.ctk, "set_appearance_mode", lambda mode: None)
+    monkeypatch.setattr(translate, "mouse_position", lambda: None)
+
+    translate.main([])
+
+    assert started == [sent]

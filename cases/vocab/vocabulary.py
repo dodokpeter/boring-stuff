@@ -86,10 +86,16 @@ def read_picks():
     return picks
 
 
+class RawLine(str):
+    """A line of the file that isn't valid JSON: written back as it was."""
+
+
 def write_picks(picks):
+    """Write the picks, one JSON line each; a RawLine is written unchanged."""
     path = vocabulary_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_atomically(path, "".join(json.dumps(pick, ensure_ascii=False) + "\n" for pick in picks))
+    lines = (pick if isinstance(pick, RawLine) else json.dumps(pick, ensure_ascii=False) for pick in picks)
+    write_atomically(path, "".join(line + "\n" for line in lines))
 
 
 def unsent(picks):
@@ -144,17 +150,20 @@ def set_levels(found):
 
 
 def read_picks_keeping_everything():
-    """Like read_picks(), but keeps every valid JSON line, so rewriting the
-    file loses nothing it didn't understand."""
+    """Like read_picks(), but keeps every line, so rewriting the file loses
+    nothing it didn't understand: a line that isn't valid JSON comes back
+    as a RawLine (issue #150). Empty lines are dropped."""
     path = vocabulary_path()
     if not path.is_file():
         return []
     kept = []
     for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
         try:
             kept.append(json.loads(line))
         except json.JSONDecodeError:
-            continue
+            kept.append(RawLine(line))
     return kept
 
 
