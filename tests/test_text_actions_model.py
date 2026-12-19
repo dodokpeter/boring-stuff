@@ -42,12 +42,13 @@ def test_a_preview_is_worked_out_once_until_the_text_changes():
         calls.append(text)
         if text == "bad":
             raise TextActionError("bad text")
-        return Result(text.upper(), notes=("note",))
+        return Result(text.upper(), notes=("note",), warnings=("look",))
 
     action = TextAction("up", "Upper", "noop", run)
     pal = Palette("abc", [action])
     assert pal.preview(action).text == "ABC"
     assert pal.preview(action).notes == ("note",)
+    assert pal.preview(action).warnings == ("look",)
     assert calls == ["abc"]
 
     pal.set_text("bad")

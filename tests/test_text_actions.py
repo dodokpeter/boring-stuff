@@ -42,6 +42,13 @@ def test_repaired_json_says_what_was_repaired():
     assert result.notes
 
 
+def test_a_repeated_json_key_is_a_warning_not_a_repair():
+    result = actions()["json-minify"].run('{"a": 1, "a": 2}')
+    assert result.text == '{"a":1,"a":2}'
+    assert result.notes == ()
+    assert result.warnings == ('the key "a" is used more than once in one object - every one is kept',)
+
+
 def test_invalid_json_is_an_error_with_the_explanation():
     with pytest.raises(TextActionError, match="does not contain valid JSON"):
         actions()["json-minify"].run("not json at all")

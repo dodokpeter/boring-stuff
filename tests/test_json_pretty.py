@@ -150,3 +150,71 @@ def test_minify_reports_errors_the_same_way(clipboard, capsys):
 
     out = capsys.readouterr().out
     assert out.startswith("ERROR:") and "Single quotes" in out
+
+
+# --- nothing in the data is changed (issue #149) ------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"x":1e400}',
+        '{"x":12345678901234567.89}',
+        '{"x":[1.0e2,0.10,-0.0,1E-7,3,-12345678901234567890123]}',
+    ],
+)
+def test_numbers_are_kept_as_written(text):
+    assert json_pretty.format_json(text, minify=True) == (text, (), ())
+
+
+def test_numbers_are_kept_when_pretty_printed():
+    formatted, _notes, _warnings = json_pretty.format_json('{"a": {"b": [1.50, 2e5]}}')
+
+    assert formatted == '{\n  "a": {\n    "b": [\n      1.50,\n      2e5\n    ]\n  }\n}'
+
+
+def test_a_string_that_looks_like_a_kept_number_stays_a_string():
+    assert json_pretty.format_json('{"a": "number-x-0", "b": 1.5}', minify=True)[0] == '{"a":"number-x-0","b":1.5}'
+
+
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity"])
+def test_nan_and_infinity_are_errors(clipboard, capsys, value):
+    clipboard["value"] = f'{{"a": {value}}}'
+
+    with pytest.raises(SystemExit) as exc_info:
+        json_pretty.main([])
+
+    assert exc_info.value.code != 0
+    assert clipboard["value"] == f'{{"a": {value}}}'
+    out = capsys.readouterr().out
+    assert out.startswith("ERROR: The clipboard does not contain valid JSON")
+    assert f"{value} is not a JSON value" in out
+
+
+def test_nan_in_text_that_needed_a_repair_is_an_error():
+    with pytest.raises(json_pretty.TextActionError, match="NaN is not a JSON value"):
+        json_pretty.format_json("{'a': NaN,}")
+
+
+def test_a_repeated_key_is_kept_and_noted(clipboard, capsys):
+    clipboard["value"] = '{"id": 1, "name": "a", "id": 2, "more": {"x": 1, "x": 1}}'
+
+    json_pretty.main(["--minify"])
+
+    assert clipboard["value"] == '{"id":1,"name":"a","id":2,"more":{"x":1,"x":1}}'
+    out = capsys.readouterr().out
+    assert 'NOTE: the key "id" is used more than once in one object - every one is kept' in out
+    assert 'NOTE: the key "x" is used' in out
+    assert "REPAIRED" not in out
+
+
+def test_the_same_key_in_different_objects_is_not_noted():
+    assert json_pretty.format_json('[{"id": 1}, {"id": 2}]')[2] == ()
+
+
+def test_non_ascii_text_is_kept(clipboard):
+    clipboard["value"] = '{"city": "Žilina", "emoji": "😀", "escaped": "\\u017e"}'
+
+    json_pretty.main(["--minify"])
+
+    assert clipboard["value"] == '{"city":"Žilina","emoji":"😀","escaped":"ž"}'

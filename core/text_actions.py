@@ -16,6 +16,7 @@ class TextActionError(Exception):
 class Result:
     text: str
     notes: tuple = field(default_factory=tuple)  # what was repaired on the way, if anything
+    warnings: tuple = field(default_factory=tuple)  # worth a look, nothing changed (a repeated JSON key)
 
 
 @dataclass(frozen=True)
