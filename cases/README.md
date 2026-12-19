@@ -813,6 +813,7 @@ Run command:
     leadsAT                 (search and make the draft now)
     leadsAT --lookback 30   (search the last 30 days instead of leadsAT.lookbackDays)
     leadsAT --dry-run       (print the list - no draft, nothing remembered)
+    leadsAT --no-summary    (no Claude summaries - TED's own description instead)
     leadsAT --status        (the query, keywords, recipients and the daily task)
 
 It asks TED's anonymous Search API v3 (no key needed) for
@@ -823,9 +824,16 @@ included), open competitions - OR the same CPV codes performed in Vienna
 `leadsAT.lookbackDays` days (default 3). Each tender's score is how many of
 `leadsAT.keywords` its title has (whole words, any case). The draft lists
 the tenders by score, then submission deadline, with title and TED link,
-buyer, deadline, estimated value, procedure and CPV codes, and marks the
-ones performed in Vienna. The attached CSV has the same columns for Excel
-(`;` between columns, UTF-8).
+a **Summary**, buyer, deadline, estimated value, procedure and CPV codes,
+and marks the ones performed in Vienna. The Summary is written by Claude
+(`claude -p`, model `leadsAT.model`, one call per 15 tenders) from the
+tender's own description on TED, usually German: one English sentence on
+what is to be delivered, the roles asked for and the technologies named.
+Only the public tender text is sent. When Claude isn't installed or fails,
+the Summary shows the start of TED's description instead and the draft is
+made all the same. The attached CSV has the same data for Excel (`;`
+between columns, UTF-8), with Summary, Roles and Technologies in columns
+of their own.
 
 A tender that was in a draft is remembered in
 `~/.boring-stuff/leadsAT-seen.json` (for a year) and never shown again, so
