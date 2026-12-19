@@ -46,6 +46,11 @@ EXPECTED_KEYS = {
     "leadsAT.emptyDraft",
     "leadsAT.time",
     "leadsAT.model",
+    "leadsAT.sources",
+    "leadsAT.goNoGoScore",
+    "leadsAT.skillsFile",
+    "leadsAT.aiMonthlyCapUsd",
+    "leadsAT.awardsDay",
 }
 
 

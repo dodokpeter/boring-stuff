@@ -7,9 +7,24 @@ import pytest
 import requests
 
 from cases.devs import boring_setup
-from cases.webs import leads_at, leads_at_schedule, leads_at_summary
+from cases.webs import leads_at, leads_at_national, leads_at_schedule, leads_at_summary
 
 TODAY = date(2026, 12, 19)
+REAL_RUN_AWARDS = leads_at.run_awards
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    """No test reads data.gv.at or makes the weekly award report unless it
+    asks for it: those are their own tests."""
+    reports = []
+    monkeypatch.setattr(leads_at_national, "collect", lambda *args, **kwargs: leads_at_national.National())
+    monkeypatch.setattr(leads_at, "run_awards", lambda **kwargs: reports.append(kwargs) or 0)
+    return reports
+
+
+def column(row, name):
+    return row[leads_at.CSV_COLUMNS.index(name)]
 
 
 def notice(number, title="Austria – IT services – Java Plattform", **extra):
@@ -273,8 +288,9 @@ def test_a_run_drafts_the_new_tenders_with_the_csv(config):
     assert "1 916 400 EUR" in body and "2027-01-11" in body and "Stadt Wien" in body
     rows = list(csv.reader(io.StringIO(draft["csv"].lstrip("\ufeff")), delimiter=";"))
     assert rows[0] == leads_at.CSV_COLUMNS
-    assert rows[1][0] == "3" and rows[1][3] == "Java & Azure <Cloud>" and rows[1][-2] == "2-2026"
-    assert rows[2][8:10] == ["1916400", "EUR"]
+    assert column(rows[1], "Score") == "3" and column(rows[1], "Title") == "Java & Azure <Cloud>"
+    assert column(rows[1], "Publication number") == "2-2026" and column(rows[1], "Source") == "TED"
+    assert [column(rows[2], "Value"), column(rows[2], "Currency")] == ["1916400", "EUR"]
     assert "Draft 'Summary leads for AT 2026-12-19' saved in Outlook's Drafts folder (2 tenders)." in logs
 
 
@@ -312,7 +328,7 @@ def test_nothing_new_makes_a_one_line_draft_when_switched_on(config):
 
     assert code == 0
     [draft] = drafts.made
-    assert "No new tenders on TED in the last 3 days." in draft["body"]
+    assert "No new tenders in the last 3 days." in draft["body"]
     assert draft["csv"] is None
 
 
@@ -342,8 +358,8 @@ def test_text_that_starts_like_a_formula_is_text_in_the_csv():
     run(FakeTed(page([notice("1", title=title, **{"buyer-name": {"deu": ["@SUM(1)"]}})])), drafts)
 
     row = list(csv.reader(io.StringIO(drafts.made[0]["csv"].lstrip("\ufeff")), delimiter=";"))[1]
-    assert row[3] == '\'=HYPERLINK("https://evil.example","Details")'
-    assert row[7] == "'@SUM(1)"
+    assert column(row, "Title") == '\'=HYPERLINK("https://evil.example","Details")'
+    assert column(row, "Buyer") == "'@SUM(1)"
 
 
 @pytest.mark.parametrize("text", ["+1", "-x", "\tx", "\rx"])
@@ -602,8 +618,11 @@ def test_claude_writes_the_summary_roles_and_technologies():
     assert "Framework contract for data science services." in body
     assert "<b>Roles:</b> Data Scientist, Data Engineer" in body and "<b>Tech:</b> Python" in body
     rows = list(csv.reader(io.StringIO(drafts.made[0]["csv"].lstrip("\ufeff")), delimiter=";"))
-    assert rows[0][3:7] == ["Title", "Summary", "Roles", "Technologies"]
-    assert rows[1][4:7] == ["Framework contract for data science services.", "Data Scientist, Data Engineer", "Python"]
+    assert [column(rows[1], name) for name in ("Summary", "Roles", "Technologies")] == [
+        "Framework contract for data science services.",
+        "Data Scientist, Data Engineer",
+        "Python",
+    ]
     assert "Summary: Claude summarised 1 of 2." in logs
 
 
@@ -615,8 +634,9 @@ def test_without_claude_the_summary_is_the_start_of_the_ted_description():
 
     assert code == 0  # the draft is made all the same
     row = list(csv.reader(io.StringIO(drafts.made[0]["csv"].lstrip("\ufeff")), delimiter=";"))[1]
-    assert row[4].startswith("Wartung Wartung") and row[4].endswith("…")
-    assert len(row[4]) <= leads_at_summary.FALLBACK_CHARS
+    summary = column(row, "Summary")
+    assert summary.startswith("Wartung Wartung") and summary.endswith("…")
+    assert len(summary) <= leads_at_summary.FALLBACK_CHARS
     assert any("Claude could not summarise tenders 1-1 (no Claude in tests)" in line for line in logs)
 
 

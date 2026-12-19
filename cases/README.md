@@ -803,18 +803,21 @@ right-click menu on folders - e.g. on the `<name> - parts` folder
 
 #### LeadsAT
 New public IT tenders in Austria (focus: Vienna) from TED, the EU's
-Tenders Electronic Daily, as an Outlook **draft** with a CSV attached
-(issue #163). Nothing is sent: the draft waits in Outlook's Drafts folder,
+Tenders Electronic Daily, and from the Austrian national notices on
+data.gv.at, as an Outlook **draft** with a CSV attached (issues #163,
+#165). Nothing is sent: the draft waits in Outlook's Drafts folder,
 subject `Summary leads for AT YYYY-MM-DD`, with `leadsAT.recipients` filled
-in.
+in. Once a week a second draft, `Summary awards for AT YYYY-MM-DD`, shows
+who won such tenders in the last 12 months.
 
 Run command:
 
     leadsAT                 (search and make the draft now)
     leadsAT --lookback 30   (search the last 30 days instead of leadsAT.lookbackDays)
     leadsAT --dry-run       (print the list - no draft, nothing remembered)
-    leadsAT --no-summary    (no Claude summaries - TED's own description instead)
-    leadsAT --status        (the query, keywords, recipients and the daily task)
+    leadsAT --no-summary    (no Claude calls - TED's own description, no go/no-go)
+    leadsAT --awards        (the award report now; with --dry-run printed only)
+    leadsAT --status        (sources, query, keywords, go/no-go, AI cost and the daily task)
 
 It asks TED's anonymous Search API v3 (no key needed) for
 `leadsAT.query` - by default Austrian buyers, the CPV codes in
@@ -843,8 +846,65 @@ TED can't be reached or answers with an error (a rate limit or server
 error is retried 3 times, waiting longer each time), no draft is made and
 nothing is remembered: a half list is never drafted. Change the query,
 CPV codes, keywords or recipients in `BoringStuff.yml` (or Boring admin) -
-no code change. Tenders below the EU thresholds aren't on TED and aren't
-found. Needs Outlook (classic) on Windows; `--dry-run` works anywhere.
+no code change. Needs Outlook (classic) on Windows; `--dry-run` works
+anywhere.
+
+**National notices.** Tenders below the EU thresholds aren't on TED. Under
+BVergG 2018 every Austrian contracting authority (or its e-procurement
+portal) publishes its notices in a *Kerndatenquelle*, an XML list
+registered on data.gv.at; each notice is an eForms XML. leadsAT finds the
+sources through data.gv.at's catalogue search, reads each list and fetches
+the notices changed in the lookback window, keeping the CPV codes of
+`leadsAT.cpv`. They join the same draft, marked `AT-national` (TED's are
+`TED`, also in the CSV's Source column). A tender in both is shown once,
+from TED: same eForms procedure or notice id, or the same title and buyer.
+A notice already read comes from `~/.boring-stuff/leadsAT-national-cache.json`.
+A source that can't be read is logged (`National source skipped - ...`)
+and skipped; when data.gv.at itself can't be searched, the draft has the
+TED tenders only. `leadsAT.sources` (`ted national`) switches either off.
+
+**Go/no-go.** A tender whose score reaches `leadsAT.goNoGoScore` (default
+2; 0 is off) gets an AI go/no-go in the draft and the CSV: leadsAT
+downloads what anyone can open without signing in - TED's notice PDF, the
+page the notice gives for the documents and up to 3 PDFs linked from it on
+the same site - and Claude fills in a fixed template (scope, roles and
+skills, eligibility, lots, deadlines, evaluation) and rates the fit
+against the team's skills matrix: **Go**, **Maybe** or **No-go**, with a
+reason. A page that asks for a password is left out; nothing is ever
+registered or signed in to. The skills matrix is a YAML file outside the
+repository - `~/.boring-stuff/leadsAT-skills.yml`, or `leadsAT.skillsFile`
+- for example:
+
+    team-size: 12
+    roles: [Java developer, Solution architect, Scrum master, Data engineer]
+    technologies: [Java, Spring, Azure, Kubernetes, Python, ARIS]
+    references: [Public sector Austria, Energy, Banking]
+    german: C1
+    no-go: [hardware delivery, on-site 100% outside Vienna]
+
+Without one every verdict is Maybe. The downloaded documents and the
+result are kept in `~/.boring-stuff/leadsAT-docs/<notice>/`, and a tender
+rated once is not sent to Claude again.
+
+**AI cost cap.** Every Claude call (summaries and go/no-go) runs with
+`--output-format json`, whose `total_cost_usd` is added up per month in
+`~/.boring-stuff/leadsAT-ai-cost.json`. Once the month reaches
+`leadsAT.aiMonthlyCapUsd` (default 10 USD) no more calls are made: the
+Summary falls back to TED's description and the go/no-go waits for next
+month. On a Claude subscription the figure is the CLI's estimate, not a
+bill.
+
+**Award report.** Once a week - the first daily run on or after
+`leadsAT.awardsDay` (default monday; off: never) - leadsAT makes the draft
+`Summary awards for AT YYYY-MM-DD`: the top 25 winners of Austrian IT
+tenders (same CPV codes) in the last 12 months, by number of wins, with
+their total value in EUR, typical buyers and last win, and two CSVs (top
+winners, every award). TED's result notices are searched afresh; national
+results are the ones the daily runs collected (kept 400 days in
+`~/.boring-stuff/leadsAT-awards.json`), so they fill up over the first
+year. A TED notice with several winners counts a win for each but its
+value for none (TED doesn't say how it is split); placeholder names such
+as "Rahmenvereinbarungspartner 1" are left out.
 
 Each day, once set up:
 
@@ -853,8 +913,9 @@ Each day, once set up:
 It registers the Windows scheduled task `BoringStuffLeadsAT`, which runs
 daily at `leadsAT.time` (default 08:00) while you're logged on, and also on
 logon and unlock, so a day the PC was off is caught up. One draft a day,
-never before `leadsAT.time`; a failed run is tried again at the next logon
-or unlock. Messages go to `~/.boring-stuff/leadsAT.log`.
+never before `leadsAT.time`, and the award report once a week; a failed
+run is tried again at the next logon or unlock. Messages - also which
+national sources were skipped - go to `~/.boring-stuff/leadsAT.log`.
 
 #### Mp4to3
 Extract mp3 audio from an .mp4 file, or every .mp4 file already sitting in
