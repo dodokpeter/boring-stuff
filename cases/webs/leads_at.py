@@ -1,13 +1,22 @@
 #! python3
 # leadsAT - new public IT tenders in Austria (focus: Vienna) from TED, the
-# EU's Tenders Electronic Daily, put into Outlook as a draft email with a
-# CSV attached (issue #163).
+# EU's Tenders Electronic Daily, and from the Austrian national notices on
+# data.gv.at, put into Outlook as a draft email with a CSV attached (issues
+# #163, #165). Once a week also a draft of who won such tenders.
 #
 # leadsAT                 search, then create the draft in Outlook (Drafts)
 # leadsAT --lookback 30   search the last 30 days instead of leadsAT.lookbackDays
 # leadsAT --dry-run       search and print the digest - no draft, nothing remembered
-# leadsAT --no-summary    no Claude summaries (TED's own description instead)
+# leadsAT --no-summary    no Claude calls (TED's own description, no go/no-go)
+# leadsAT --awards        the award report now, not the tender digest
 # leadsAT --status        the settings and the daily task
+#
+# National notices (leads_at_national.py) come from every Kerndatenquelle
+# registered on data.gv.at; a tender in both TED and a national source is
+# shown once, from TED. Tenders whose score reaches leadsAT.goNoGoScore get
+# an AI go/no-go from their public documents (leads_at_gonogo.py); every
+# Claude call counts against leadsAT.aiMonthlyCapUsd (leads_at_ai.py). The
+# weekly award report is leads_at_awards.py.
 #
 # The search is TED's anonymous Search API v3 (no key): the expert query in
 # leadsAT.query, OR'ed with the same CPV codes performed in Vienna (NUTS
@@ -45,6 +54,7 @@ from pathlib import Path
 import requests
 
 from cases.vocab.vocabulary import saved_value
+from cases.webs import leads_at_awards
 from core.configuration.user_conf import config_directory, write_atomically
 from core.policy import ensure_allowed, is_allowed
 from core.stats import record_usage
@@ -61,6 +71,7 @@ SEEN_NAME = "leadsAT-seen.json"
 SEEN_DAYS = 365  # a remembered tender is forgotten after a year
 LOG_NAME = "leadsAT.log"
 LAST_RUN_NAME = "leadsAT-last-run.txt"
+AWARDS_LAST_RUN_NAME = "leadsAT-awards-last-run.txt"
 DRAFTED_NOT_REMEMBERED = 2  # exit code: the draft exists, so today's run is done all the same
 
 FIELDS = [
@@ -77,6 +88,9 @@ FIELDS = [
     "publication-date",
     "description-proc",
     "description-lot",
+    "procedure-identifier",
+    "notice-identifier",
+    "document-url-lot",
 ]
 
 PROCEDURES = {
@@ -93,11 +107,14 @@ PROCEDURES = {
 CSV_COLUMNS = [
     "Score",
     "Vienna",
+    "Source",
     "Deadline",
     "Title",
     "Summary",
     "Roles",
     "Technologies",
+    "Go/no-go",
+    "Go/no-go reason",
     "Buyer",
     "Value",
     "Currency",
@@ -132,10 +149,16 @@ class Tender:
     summary: str = ""  # Claude's, or the start of the description (leads_at_summary.py)
     roles: list = field(default_factory=list)
     technologies: list = field(default_factory=list)
+    source: str = "TED"  # or "AT-national"
+    url: str = ""  # the notice's page; TED's detail page when empty
+    documents_url: str = ""  # where the tender documents are, as the notice says
+    procedure_id: str = ""  # eForms procedure (folder) id - the same in TED and national
+    notice_id: str = ""  # eForms notice id
+    gonogo: dict = None  # leads_at_gonogo's template, verdict and reason
 
     @property
     def link(self):
-        return NOTICE_URL.format(number=self.number)
+        return self.url or NOTICE_URL.format(number=self.number)
 
     @property
     def vienna(self):
@@ -167,6 +190,19 @@ def empty_draft():
     return str(saved_value("leadsAT.emptyDraft")).strip().lower() == "on"
 
 
+def sources():
+    """{"ted", "national"}, as leadsAT.sources names them."""
+    return {word for word in re.split(r"[\s,;]+", str(saved_value("leadsAT.sources") or "").lower()) if word}
+
+
+def gonogo_score():
+    return saved_value("leadsAT.goNoGoScore")
+
+
+def ai_cap():
+    return saved_value("leadsAT.aiMonthlyCapUsd")
+
+
 def build_query(lookback, query=None, cpv=None):
     """The expert query sent to TED: leadsAT.query (with {cpv} filled in) OR
     the same CPV codes performed in Vienna, published in the last `lookback`
@@ -183,10 +219,10 @@ def build_query(lookback, query=None, cpv=None):
 # --- TED --------------------------------------------------------------------------
 
 
-def post_page(query, page, post=requests.post, sleep=time.sleep, log=print):
+def post_page(query, page, post=requests.post, sleep=time.sleep, log=print, fields=None):
     """One page of results, retried with backoff on a network error, a rate
     limit (429) or a server error (5xx). Raises SearchError."""
-    body = {"query": query, "fields": FIELDS, "limit": PAGE_SIZE, "page": page}
+    body = {"query": query, "fields": fields or FIELDS, "limit": PAGE_SIZE, "page": page}
     problem, retry_after = "", None
     for attempt in range(TRIES):
         if attempt:
@@ -225,18 +261,18 @@ def wait_before_retry(attempt, retry_after=None):
         return 2**attempt
 
 
-def search(query, post=requests.post, sleep=time.sleep, log=print):
+def search(query, post=requests.post, sleep=time.sleep, log=print, fields=None, max_pages=MAX_PAGES):
     """Every notice the query finds, page by page. Raises SearchError -
     also when a later page fails, so a half list is never used."""
     notices, page = [], 1
     while True:
-        data = post_page(query, page, post=post, sleep=sleep, log=log)
+        data = post_page(query, page, post=post, sleep=sleep, log=log, fields=fields)
         notices.extend(data["notices"])
         total = data.get("totalNoticeCount")
         if not data["notices"] or (isinstance(total, int) and len(notices) >= total):
             return notices
-        if page >= MAX_PAGES:
-            raise SearchError(f"More than {MAX_PAGES * PAGE_SIZE} notices - narrow leadsAT.query or the lookback.")
+        if page >= max_pages:
+            raise SearchError(f"More than {max_pages * PAGE_SIZE} notices - narrow leadsAT.query or the lookback.")
         page += 1
 
 
@@ -322,7 +358,45 @@ def to_tender(notice):
         procedure=PROCEDURES.get(procedure, procedure),
         published=day(notice.get("publication-date") or ""),
         description=description(notice),
+        documents_url=next(iter(as_list(notice.get("document-url-lot"))), ""),
+        procedure_id=str(notice.get("procedure-identifier") or ""),
+        notice_id=str(notice.get("notice-identifier") or ""),
     )
+
+
+def national_tender(notice):
+    """A national eForms call for tenders (leads_at_eforms.parse) as a Tender."""
+    return Tender(
+        number=notice["id"],
+        title=notice["title"],
+        buyer=notice["buyer"],
+        cpv=notice["cpv"],
+        places=notice["places"],
+        value=notice["value"],
+        currency=notice["currency"],
+        deadline=notice["deadline"],
+        procedure=PROCEDURES.get(notice["procedure"], notice["procedure"]),
+        published=notice["issued"],
+        description=notice["description"],
+        source="AT-national",
+        url=notice["link"] or notice.get("source_url", ""),
+        documents_url=notice["link"],
+        procedure_id=notice["folder"],
+        notice_id=notice["id"],
+    )
+
+
+def same_tender_key(tender):
+    """Title and buyer, without case, spaces and punctuation."""
+    return re.sub(r"\W+", "", f"{tender.title}|{tender.buyer}".lower())
+
+
+def not_on_ted(national, ted):
+    """The national tenders that aren't also among the TED ones: same
+    eForms procedure or notice id, or the same title and buyer."""
+    ids = {value for t in ted for value in (t.procedure_id, t.notice_id) if value}
+    keys = {same_tender_key(t) for t in ted}
+    return [t for t in national if not ({t.procedure_id, t.notice_id} & ids) and same_tender_key(t) not in keys]
 
 
 def description(notice):
@@ -404,7 +478,7 @@ def money(tender):
 def render_html(tenders, today, lookback):
     rows = []
     for tender in tenders:
-        flags = " <b>(Vienna)</b>" if tender.vienna else ""
+        flags = (" <b>(Vienna)</b>" if tender.vienna else "") + f" <small>[{html.escape(tender.source)}]</small>"
         matched = f"<br><small>{html.escape(', '.join(tender.matched))}</small>" if tender.matched else ""
         rows.append(
             "<tr>"
@@ -421,9 +495,9 @@ def render_html(tenders, today, lookback):
     return (
         "<html><body style='font-family:Segoe UI, Arial, sans-serif; font-size:10pt'>"
         f"<h2>{html.escape(subject(today))}</h2>"
-        f"<p>{count} new {'tender' if count == 1 else 'tenders'} on TED from the last {lookback} "
-        f"{'day' if lookback == 1 else 'days'}, by score (keywords in the title), then deadline. "
-        "The full list is in the attached CSV.</p>"
+        f"<p>{count} new {'tender' if count == 1 else 'tenders'} from the last {lookback} "
+        f"{'day' if lookback == 1 else 'days'} (TED and Austrian national notices), by score (keywords in "
+        "the title), then deadline. The full list is in the attached CSV.</p>"
         "<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse'>"
         "<tr><th>Score</th><th>Tender</th><th>Summary</th><th>Buyer</th><th>Deadline</th><th>Value</th></tr>"
         + "".join(rows)
@@ -437,13 +511,22 @@ def summary_html(tender):
         lines.append(f"<small><b>Roles:</b> {html.escape(', '.join(tender.roles))}</small>")
     if tender.technologies:
         lines.append(f"<small><b>Tech:</b> {html.escape(', '.join(tender.technologies))}</small>")
+    if tender.gonogo:
+        from cases.webs.leads_at_gonogo import FIELDS, LABELS
+
+        lines.append(
+            f"<b>Go/no-go: {html.escape(tender.gonogo['verdict'])}</b> - {html.escape(tender.gonogo.get('reason', ''))}"
+        )
+        lines += [
+            f"<small><b>{LABELS[name]}:</b> {html.escape(tender.gonogo.get(name, ''))}</small>" for name in FIELDS
+        ]
     return "<br>".join(lines) or "-"
 
 
 def render_empty(today, lookback):
     return (
         "<html><body style='font-family:Segoe UI, Arial, sans-serif; font-size:10pt'>"
-        f"<p>No new tenders on TED in the last {lookback} {'day' if lookback == 1 else 'days'}.</p>"
+        f"<p>No new tenders in the last {lookback} {'day' if lookback == 1 else 'days'}.</p>"
         "</body></html>"
     )
 
@@ -468,11 +551,14 @@ def render_csv(tenders):
             [
                 t.score,
                 "yes" if t.vienna else "",
+                t.source,
                 t.deadline,
                 cell(t.title),
                 cell(t.summary),
                 cell(", ".join(t.roles)),
                 cell(", ".join(t.technologies)),
+                (t.gonogo or {}).get("verdict", ""),
+                cell((t.gonogo or {}).get("reason", "")),
                 cell(t.buyer),
                 t.value,
                 cell(t.currency),
@@ -492,9 +578,11 @@ def render_text(tenders):
     lines = []
     for t in tenders:
         vienna = " [Vienna]" if t.vienna else ""
-        lines.append(f"{t.score:>2}  {t.deadline or '-':<10}  {t.title}{vienna}")
+        lines.append(f"{t.score:>2}  {t.deadline or '-':<10}  {t.title}{vienna} [{t.source}]")
         if t.summary:
             lines.append(f"    {t.summary}")
+        if t.gonogo:
+            lines.append(f"    Go/no-go: {t.gonogo['verdict']} - {t.gonogo.get('reason', '')}")
         details = [f"Roles: {', '.join(t.roles)}"] if t.roles else []
         details += [f"Tech: {', '.join(t.technologies)}"] if t.technologies else []
         if details:
@@ -505,7 +593,8 @@ def render_text(tenders):
 
 def draft_with_outlook(to, subject_text, body, attachment=None):
     """Save an HTML email in Outlook's Drafts folder - not sent. Outlook
-    (classic) uses the account already signed in; no password here."""
+    (classic) uses the account already signed in; no password here.
+    `attachment` is a path or a list of paths."""
     import pythoncom
     import win32com.client
 
@@ -517,8 +606,8 @@ def draft_with_outlook(to, subject_text, body, attachment=None):
             mail.To = to
         mail.Subject = subject_text
         mail.HTMLBody = body
-        if attachment:
-            mail.Attachments.Add(str(attachment))
+        for path in attachment if isinstance(attachment, (list, tuple)) else [attachment] if attachment else []:
+            mail.Attachments.Add(str(path))
         mail.Save()  # a saved, unsent mail goes to Drafts
     finally:
         pythoncom.CoUninitialize()
@@ -536,34 +625,65 @@ def run(
     sleep=time.sleep,
     draft=None,
     ask=None,
+    collect=None,
+    get=requests.get,
     log=print,
 ):
     """Search, summarise, then draft the new tenders. Returns the exit code."""
     today = today or date.today()
     lookback = lookback or lookback_days()
     draft = draft or draft_with_outlook
-    try:
-        notices = search(build_query(lookback), post=post, sleep=sleep, log=log)
-    except SearchError as error:
-        log(f"ERROR: {error} - no draft was made.")
-        return 1
+    wanted = sources()
     seen = read_seen()
     words = keywords()
     tenders, numbers = [], set()
-    for notice in notices:
-        tender = to_tender(notice)
+
+    def add(tender):
         if not tender.number or tender.number in numbers or (tender.number in seen and not dry_run):
-            continue
+            return
         numbers.add(tender.number)
         tenders.append(score(tender, words))
-    tenders = ordered(tenders)
-    log(f"TED: {len(notices)} {'notice' if len(notices) == 1 else 'notices'} found, {len(tenders)} new.")
-    if tenders and summaries:
-        from cases.webs import leads_at_summary
 
-        options = {"ask": ask} if ask else {}
-        done = leads_at_summary.summarize(tenders, saved_value("leadsAT.model"), log=log, **options)
+    if "ted" in wanted:
+        try:
+            notices = search(build_query(lookback), post=post, sleep=sleep, log=log)
+        except SearchError as error:
+            log(f"ERROR: {error} - no draft was made.")
+            return 1
+        for notice in notices:
+            add(to_tender(notice))
+        log(f"TED: {len(notices)} {'notice' if len(notices) == 1 else 'notices'} found, {len(tenders)} new.")
+    if "national" in wanted:
+        national = national_notices(lookback, today, collect, get, log)
+        if national is not None:
+            fresh = not_on_ted([national_tender(n) for n in national.tenders], tenders)
+            before = len(tenders)
+            for tender in fresh:
+                add(tender)
+            log(
+                f"National: {national.sources - national.failed_sources} of {national.sources} sources read, "
+                f"{len(national.tenders)} calls for tenders ({len(national.tenders) - len(fresh)} also on TED), "
+                f"{len(tenders) - before} new; {len(national.awards)} results."
+            )
+            if not dry_run:
+                try:
+                    leads_at_awards.keep([a for n in national.awards for a in leads_at_awards.from_national(n)], today)
+                except OSError as error:
+                    log(f"National results could not be kept for the award report: {error}")
+    tenders = ordered(tenders)
+
+    if tenders and summaries:
+        from cases.webs import leads_at_gonogo, leads_at_summary
+
+        ask = ask or default_ask(today)
+        done = leads_at_summary.summarize(tenders, saved_value("leadsAT.model"), ask=ask, log=log)
         log(f"Summary: Claude summarised {done} of {len(tenders)}.")
+        threshold = gonogo_score()
+        chosen = [t for t in tenders if threshold and t.score >= threshold]
+        if chosen:
+            done = leads_at_gonogo.assess(chosen, saved_value("leadsAT.model"), ask=ask, get=get, log=log)
+            rated = sum(1 for t in chosen if t.gonogo)
+            log(f"Go/no-go: {rated} of {len(chosen)} rated ({done} new, the rest from earlier runs).")
     elif tenders:
         from cases.webs.leads_at_summary import fallback
 
@@ -603,6 +723,75 @@ def run(
     return 0
 
 
+def default_ask(today):
+    """Claude, within this month's leadsAT.aiMonthlyCapUsd."""
+    from cases.webs import leads_at_ai
+
+    return leads_at_ai.make_ask(ai_cap(), today)
+
+
+def national_notices(lookback, today, collect, get, log):
+    """leads_at_national's result, or None when data.gv.at can't be searched
+    (logged; the TED part of the digest is made all the same)."""
+    from cases.webs import leads_at_national
+
+    collect = collect or leads_at_national.collect
+    try:
+        return collect(lookback, cpv_codes(), today=today, get=get, log=log)
+    except (requests.RequestException, ValueError) as error:
+        log(f"National sources skipped - data.gv.at could not be searched: {error}")
+        return None
+
+
+def run_awards(today=None, dry_run=False, post=requests.post, sleep=time.sleep, draft=None, log=print):
+    """The weekly award report as an Outlook draft. Returns the exit code."""
+    today = today or date.today()
+    draft = draft or draft_with_outlook
+    wanted = sources()
+    awards = []
+    if "ted" in wanted:
+        try:
+            notices = search(
+                leads_at_awards.query(cpv_codes()),
+                post=post,
+                sleep=sleep,
+                log=log,
+                fields=leads_at_awards.FIELDS,
+                max_pages=leads_at_awards.MAX_PAGES,
+            )
+        except SearchError as error:
+            log(f"ERROR: {error} - no award report was made.")
+            return 1
+        for notice in notices:
+            awards += leads_at_awards.from_ted(notice, in_language, NOTICE_URL)
+        log(f"Awards: {len(notices)} TED result notices in the last 12 months.")
+    if "national" in wanted:
+        national = leads_at_awards.read_store()
+        log(f"Awards: {len(national)} national results collected by the daily runs.")
+        awards += national
+    rows = leads_at_awards.top_winners(awards, today)
+    title = leads_at_awards.subject(today)
+    if dry_run:
+        log(leads_at_awards.render_text(rows) or "No awards found.")
+        log("Dry run: no award draft made.")
+        return 0
+    if not rows:
+        log("No awards found - no award report.")
+        return 0
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        top = Path(folder) / f"awards-AT-top-{today.isoformat()}.csv"
+        every = Path(folder) / f"awards-AT-all-{today.isoformat()}.csv"
+        try:
+            top.write_text(leads_at_awards.render_top_csv(rows, cell), encoding="utf-8", newline="")
+            every.write_text(leads_at_awards.render_all_csv(awards, cell), encoding="utf-8", newline="")
+            draft(recipients(), title, leads_at_awards.render_html(rows, awards, today), [top, every])
+        except Exception as error:  # noqa: BLE001 - Outlook missing, closed, ...
+            log(f"ERROR: the award draft could not be made in Outlook: {error}")
+            return 1
+    log(f"Draft '{title}' saved in Outlook's Drafts folder ({len(rows)} winners).")
+    return 0
+
+
 # --- the daily task's run ---------------------------------------------------------
 
 
@@ -634,21 +823,53 @@ def due(now):
     return now.time() >= start and last_run() != now.date()
 
 
-def scheduled_run(now=None, log=None, **kwargs):
-    """What the task runs (also on logon and unlock): one run a day.
-    Returns the exit code; a run that made no draft is tried again next
-    time - one that made it is not, even if remembering failed."""
+def scheduled_run(now=None, log=None, awards=None, **kwargs):
+    """What the task runs (also on logon and unlock): one run a day, and
+    the award report once a week. Returns the exit code; a run that made no
+    draft is tried again next time - one that made it is not, even if
+    remembering failed."""
     now = now or datetime.now()
     log = log or log_to_file
-    if not due(now):
-        return 0
-    record_usage(COMMAND)
-    code = run(today=now.date(), log=log, **kwargs)
-    if code in (0, DRAFTED_NOT_REMEMBERED):
-        path = last_run_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(now.date().isoformat() + "\n", encoding="utf-8")
+    code = 0
+    if due(now):
+        record_usage(COMMAND)
+        code = run(today=now.date(), log=log, **kwargs)
+        if code in (0, DRAFTED_NOT_REMEMBERED):
+            write_marker(last_run_path(), now.date())
+    if awards_due(now):
+        report = (awards or run_awards)(today=now.date(), log=log)
+        if report == 0:
+            write_marker(awards_last_run_path(), now.date())
+        code = code or report
     return code
+
+
+def write_marker(path, day_):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(day_.isoformat() + "\n", encoding="utf-8")
+
+
+def awards_last_run_path():
+    return config_directory() / AWARDS_LAST_RUN_NAME
+
+
+def awards_due(now):
+    """On or after leadsAT.awardsDay, once in each week (Monday to Sunday),
+    and not before leadsAT.time."""
+    chosen = str(saved_value("leadsAT.awardsDay") or "off").strip().lower()
+    if chosen not in leads_at_awards.WEEKDAYS:
+        return False
+    try:
+        start = day_time.fromisoformat(saved_value("leadsAT.time"))
+    except (TypeError, ValueError):
+        start = day_time(0)
+    if now.weekday() < leads_at_awards.WEEKDAYS.index(chosen) or now.time() < start:
+        return False
+    try:
+        last = date.fromisoformat(awards_last_run_path().read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return True
+    return last.isocalendar()[:2] != now.date().isocalendar()[:2]
 
 
 def logged_scheduled_run(run_it=None, log=None):
@@ -663,10 +884,19 @@ def logged_scheduled_run(run_it=None, log=None):
 
 
 def status():
+    print(f"Sources:    {', '.join(sorted(sources())) or '(none)'}")
     print(f"Query:      {build_query(lookback_days())}")
     print(f"Keywords:   {', '.join(keywords()) or '(none - every score is 0)'}")
     print(f"Recipients: {recipients() or '(none - fill them in on the draft)'}")
     print(f"Remembered: {len(read_seen())} tenders already drafted ({seen_path()})")
+    threshold = gonogo_score()
+    print(f"Go/no-go:   {f'score {threshold} or more' if threshold else 'off'}")
+    from cases.webs import leads_at_ai, leads_at_gonogo
+
+    month = date.today().isoformat()[:7]
+    print(f"Skills:     {leads_at_gonogo.skills_path()}{'' if leads_at_gonogo.read_skills() else ' (missing)'}")
+    print(f"AI cost:    {leads_at_ai.spent(month):.2f} of {ai_cap()} USD this month")
+    print(f"Awards:     {saved_value('leadsAT.awardsDay')} ({len(leads_at_awards.read_store())} national results kept)")
     if sys.platform == "win32":
         from cases.webs import leads_at_schedule
 
@@ -675,11 +905,12 @@ def status():
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="New Austrian IT tenders from TED, as an Outlook draft with a CSV attached"
+        description="New Austrian IT tenders from TED and data.gv.at, as an Outlook draft with a CSV attached"
     )
     parser.add_argument("--lookback", type=int, metavar="DAYS", help="search the last DAYS days")
     group = parser.add_mutually_exclusive_group()
-    parser.add_argument("--no-summary", action="store_true", help="no Claude summaries - TED's description instead")
+    parser.add_argument("--no-summary", action="store_true", help="no Claude calls - no summaries, no go/no-go")
+    parser.add_argument("--awards", action="store_true", help="the weekly award report instead of the tenders")
     group.add_argument("--dry-run", action="store_true", help="print the digest; no draft, nothing remembered")
     group.add_argument("--status", action="store_true", help="show the settings and the daily task")
     group.add_argument("--run", action="store_true", help=argparse.SUPPRESS)  # what the daily task runs
@@ -700,6 +931,8 @@ def main(argv=None):
     if not args.dry_run and sys.platform != "win32":
         print("leadsAT makes the draft in Outlook, which needs Windows - use --dry-run elsewhere.")
         sys.exit(1)
+    if args.awards:
+        sys.exit(run_awards(dry_run=args.dry_run))
     sys.exit(run(lookback=args.lookback, dry_run=args.dry_run, summaries=not args.no_summary))
 
 

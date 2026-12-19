@@ -12,6 +12,7 @@ import json
 import re
 
 from cases.vocab import translator
+from cases.webs.leads_at_ai import CapReached
 
 BATCH = 15  # tenders per Claude call
 DESCRIPTION_CHARS = 1500  # of each tender's description sent to Claude
@@ -84,12 +85,15 @@ def summarize(tenders, model, ask=translator.ask_claude, log=print):
     """Fill in each tender's summary, roles and technologies. A batch Claude
     can't do gets TED's own description instead. Returns how many tenders
     got a Claude summary."""
-    done = 0
+    done, stopped = 0, False
     for start in range(0, len(tenders), BATCH):
         batch = tenders[start : start + BATCH]
         try:
+            if stopped:
+                raise translator.TranslationError("the AI cost cap is reached")
             answers = parse_reply(ask(build_prompt(batch), model), len(batch))
         except translator.TranslationError as error:
+            stopped = stopped or isinstance(error, CapReached)
             log(
                 f"Summary: Claude could not summarise tenders {start + 1}-{start + len(batch)} ({error}) - "
                 "TED's description is shown instead."

@@ -137,6 +137,31 @@ def check_on_off(value):
         raise ValueError(f"'{value}' must be on or off.")
 
 
+LEADS_SOURCES = ("ted", "national")
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def check_lead_sources(value):
+    """One or more of ted, national, separated by spaces or commas."""
+    words = [word for word in re.split(r"[\s,;]+", str(value or "").strip().lower()) if word]
+    if not words:
+        raise ValueError("Name at least one source: ted, national.")
+    unknown = [word for word in words if word not in LEADS_SOURCES]
+    if unknown:
+        raise ValueError(f"Unknown source {', '.join(unknown)} - use ted, national.")
+
+
+def check_weekday_or_off(value):
+    if str(value).strip().lower() not in (*WEEKDAYS, "off"):
+        raise ValueError(f"'{value}' must be a weekday (monday ... sunday) or off.")
+
+
+def check_whole_number(value):
+    """0 or more."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise ValueError(f"'{value}' must be a whole number, 0 or more.")
+
+
 def check_optional_folder(value):
     """Empty (off) or an accessible directory."""
     if value is None or (isinstance(value, str) and not value.strip()):
@@ -612,6 +637,59 @@ LEADS_SETTINGS = (
         "The Claude model that writes leadsAT's Summary column (sonnet, haiku or opus); one call per 15 tenders.",
         ("leadsAT",),
         check_not_empty,
+    ),
+    Setting(
+        "leadsAT.sources",
+        TEXT,
+        "ted national",
+        "Tender sources",
+        "Where leadsAT looks for tenders: ted (EU-wide TED notices) and national (Austrian notices from the "
+        "Kerndatenquellen listed on data.gv.at), separated by spaces.",
+        ("leadsAT",),
+        check_lead_sources,
+    ),
+    Setting(
+        "leadsAT.goNoGoScore",
+        NUMBER,
+        2,
+        "Go/no-go from score",
+        "Tenders with at least this score get an AI go/no-go: Claude reads their public documents and rates "
+        "the fit against the skills matrix. 0 turns it off.",
+        ("leadsAT",),
+        check_whole_number,
+        minimum=0,
+    ),
+    Setting(
+        "leadsAT.skillsFile",
+        TEXT,
+        "",
+        "Skills matrix file",
+        "The team's skills matrix (YAML) for the go/no-go; empty means leadsAT-skills.yml in the "
+        "~/.boring-stuff folder. Keep it outside the repository.",
+        ("leadsAT",),
+        check_optional_text,
+    ),
+    Setting(
+        "leadsAT.aiMonthlyCapUsd",
+        NUMBER,
+        10,
+        "AI cost cap (USD a month)",
+        "leadsAT makes no more Claude calls in a month once they cost this many US dollars, as the Claude "
+        "CLI reports them (an estimate on a subscription). 0 means no calls.",
+        ("leadsAT",),
+        check_whole_number,
+        minimum=0,
+    ),
+    Setting(
+        "leadsAT.awardsDay",
+        CHOICE_OR_TEXT,
+        "monday",
+        "Award report day",
+        "The weekday of the weekly 'Summary awards for AT' draft (top winners of the last 12 months), made by "
+        "the first daily run on or after that day each week; off: no report.",
+        ("leadsAT",),
+        check_weekday_or_off,
+        choices=("off", *WEEKDAYS),
     ),
     Setting(
         "leadsAT.time",

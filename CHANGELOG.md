@@ -82,6 +82,17 @@ not backfilled here.
   2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
 
 ### Added
+
+- `leadsAT` v2 (issue #165): Austrian national notices from the
+  Kerndatenquellen on data.gv.at (eForms XML) join the daily draft, marked
+  `AT-national` and shown once when also on TED; a weekly second draft
+  `Summary awards for AT YYYY-MM-DD` with the top winners of the last 12
+  months and two CSVs; an AI go/no-go (Go / Maybe / No-go with a reason)
+  from public tender documents against a skills matrix kept outside the
+  repo; and a monthly AI cost cap. New settings `leadsAT.sources`,
+  `leadsAT.goNoGoScore`, `leadsAT.skillsFile`, `leadsAT.aiMonthlyCapUsd`,
+  `leadsAT.awardsDay`; new option `--awards`. `--no-summary` now turns
+  every Claude call off.
 - `leadsAT` (issue #163): new public IT tenders in Austria (focus: Vienna)
   from TED's Search API, as an Outlook draft "Summary leads for AT
   YYYY-MM-DD" with a CSV attached - never sent. Scored by keywords, sorted
