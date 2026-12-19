@@ -57,6 +57,7 @@ SEEN_NAME = "leadsAT-seen.json"
 SEEN_DAYS = 365  # a remembered tender is forgotten after a year
 LOG_NAME = "leadsAT.log"
 LAST_RUN_NAME = "leadsAT-last-run.txt"
+DRAFTED_NOT_REMEMBERED = 2  # exit code: the draft exists, so today's run is done all the same
 
 FIELDS = [
     "publication-number",
@@ -404,6 +405,16 @@ def render_empty(today, lookback):
     )
 
 
+FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def cell(text):
+    """Text from a notice, safe in a spreadsheet: a value that starts like a
+    formula (=, +, -, @) gets a ' in front, so Excel shows it as text."""
+    text = str(text)
+    return "'" + text if text.startswith(FORMULA_START) else text
+
+
 def render_csv(tenders):
     """The tenders as CSV for Excel: ';' between columns, UTF-8 with BOM."""
     out = io.StringIO()
@@ -415,13 +426,13 @@ def render_csv(tenders):
                 t.score,
                 "yes" if t.vienna else "",
                 t.deadline,
-                t.title,
-                t.buyer,
+                cell(t.title),
+                cell(t.buyer),
                 t.value,
-                t.currency,
-                t.procedure,
+                cell(t.currency),
+                cell(t.procedure),
                 " ".join(t.cpv),
-                " ".join(t.places),
+                cell(" ".join(t.places)),
                 t.published,
                 t.number,
                 t.link,
@@ -494,20 +505,28 @@ def run(today=None, lookback=None, dry_run=False, post=requests.post, sleep=time
     if not tenders and not empty_draft():
         log("No new tenders - no draft (leadsAT.emptyDraft: off).")
         return 0
-    try:
-        if tenders:
-            with tempfile.TemporaryDirectory() as folder:
+    # A leftover temporary CSV (a scanner holding it) must not count as a failed draft.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        try:
+            if tenders:
                 path = Path(folder) / f"leads-AT-{today.isoformat()}.csv"
                 path.write_text(render_csv(tenders), encoding="utf-8", newline="")
                 draft(recipients(), subject(today), render_html(tenders, today, lookback), path)
-        else:
-            draft(recipients(), subject(today), render_empty(today, lookback), None)
-    except Exception as error:  # noqa: BLE001 - Outlook missing, closed, ...
-        log(f"ERROR: the draft could not be made in Outlook: {error}")
-        return 1
-    remember([t.number for t in tenders], today)
+            else:
+                draft(recipients(), subject(today), render_empty(today, lookback), None)
+        except Exception as error:  # noqa: BLE001 - Outlook missing, closed, ...
+            log(f"ERROR: the draft could not be made in Outlook: {error}")
+            return 1
     count = f"{len(tenders)} {'tender' if len(tenders) == 1 else 'tenders'}"
     log(f"Draft '{subject(today)}' saved in Outlook's Drafts folder ({count}).")
+    try:
+        remember([t.number for t in tenders], today)
+    except OSError as error:
+        log(
+            f"ERROR: the draft was saved, but its tenders could not be remembered ({error}) - "
+            "they may be in the next draft again."
+        )
+        return DRAFTED_NOT_REMEMBERED
     return 0
 
 
@@ -544,14 +563,15 @@ def due(now):
 
 def scheduled_run(now=None, log=None, **kwargs):
     """What the task runs (also on logon and unlock): one run a day.
-    Returns the exit code; a failed run is tried again next time."""
+    Returns the exit code; a run that made no draft is tried again next
+    time - one that made it is not, even if remembering failed."""
     now = now or datetime.now()
     log = log or log_to_file
     if not due(now):
         return 0
     record_usage(COMMAND)
     code = run(today=now.date(), log=log, **kwargs)
-    if code == 0:
+    if code in (0, DRAFTED_NOT_REMEMBERED):
         path = last_run_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(now.date().isoformat() + "\n", encoding="utf-8")

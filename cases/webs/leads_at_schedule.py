@@ -131,7 +131,10 @@ def uninstall():
     if registered_time() is None:
         print(f"'{TASK_NAME}' is not registered - nothing to remove.")
         return
-    schtasks("/Delete", "/TN", TASK_NAME, "/F")
+    result = schtasks("/Delete", "/TN", TASK_NAME, "/F")
+    if result.returncode != 0:
+        print(f"Couldn't remove '{TASK_NAME}': {(result.stderr or result.stdout or 'schtasks failed').strip()}")
+        sys.exit(1)
     print(f"Removed '{TASK_NAME}'.")
 
 

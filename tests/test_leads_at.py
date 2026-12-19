@@ -330,6 +330,64 @@ def test_a_failed_draft_remembers_nothing():
     assert "ERROR: the draft could not be made in Outlook: Outlook is not installed" in logs
 
 
+def test_text_that_starts_like_a_formula_is_text_in_the_csv():
+    drafts = Drafts()
+    title = 'Austria – IT – =HYPERLINK("https://evil.example","Details")'
+
+    run(FakeTed(page([notice("1", title=title, **{"buyer-name": {"deu": ["@SUM(1)"]}})])), drafts)
+
+    row = list(csv.reader(io.StringIO(drafts.made[0]["csv"].lstrip("\ufeff")), delimiter=";"))[1]
+    assert row[3] == '\'=HYPERLINK("https://evil.example","Details")'
+    assert row[4] == "'@SUM(1)"
+
+
+@pytest.mark.parametrize("text", ["+1", "-x", "\tx", "\rx"])
+def test_cell_neutralises_every_formula_start(text):
+    assert leads_at.cell(text) == "'" + text
+    assert leads_at.cell("Wartung - 2027") == "Wartung - 2027"
+
+
+def test_a_draft_whose_tenders_cant_be_remembered_ends_the_day_all_the_same(monkeypatch):
+    def locked(numbers, today):
+        raise PermissionError("leadsAT-seen.json is in use")
+
+    monkeypatch.setattr(leads_at, "remember", locked)
+    drafts, logs = Drafts(), []
+
+    code = leads_at.run(
+        today=TODAY, post=FakeTed(page([notice("1")])), sleep=lambda s: None, draft=drafts, log=logs.append
+    )
+
+    assert code == leads_at.DRAFTED_NOT_REMEMBERED
+    assert len(drafts.made) == 1
+    assert any("the draft was saved, but its tenders could not be remembered" in line for line in logs)
+
+
+def test_the_scheduled_run_counts_a_saved_draft_as_done(monkeypatch):
+    calls = []
+    monkeypatch.setattr(leads_at, "run", lambda **kwargs: calls.append(1) or leads_at.DRAFTED_NOT_REMEMBERED)
+
+    leads_at.scheduled_run(now=datetime(2026, 12, 19, 9, 0), log=lambda m: None)
+    leads_at.scheduled_run(now=datetime(2026, 12, 19, 12, 0), log=lambda m: None)
+
+    assert calls == [1]
+
+
+def test_a_leftover_temporary_csv_is_not_a_failed_draft(monkeypatch):
+    real = leads_at.tempfile.TemporaryDirectory
+    flags = []
+
+    def temporary_directory(**kwargs):
+        flags.append(kwargs.get("ignore_cleanup_errors"))
+        return real(**kwargs)
+
+    monkeypatch.setattr(leads_at.tempfile, "TemporaryDirectory", temporary_directory)
+
+    code, _logs = run(FakeTed(page([notice("1")])), Drafts())
+
+    assert code == 0 and flags == [True]
+
+
 def test_a_dry_run_shows_everything_and_remembers_nothing():
     run(FakeTed(page([notice("1")])), Drafts())
     drafts = Drafts()
@@ -407,6 +465,34 @@ def test_the_task_runs_leadsat_daily_and_on_logon_and_unlock():
     assert "<LogonTrigger>" in xml and "<StateChange>SessionUnlock</StateChange>" in xml
     assert "leads_at.py&quot; --run" in xml or 'leads_at.py" --run' in xml
     assert "pythonw.exe" in xml
+
+
+class Done:
+    def __init__(self, returncode, stdout="", stderr=""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+
+def test_uninstall_says_when_the_task_could_not_be_removed(monkeypatch, capsys):
+    answers = {
+        "/Query": Done(0, "<StartBoundary>2026-12-19T08:00:00</StartBoundary>"),
+        "/Delete": Done(1, stderr="ERROR: Access is denied."),
+    }
+    monkeypatch.setattr(leads_at_schedule, "schtasks", lambda *args: answers[args[0]])
+
+    with pytest.raises(SystemExit) as exc_info:
+        leads_at_schedule.uninstall()
+
+    assert exc_info.value.code == 1
+    assert "Couldn't remove 'BoringStuffLeadsAT': ERROR: Access is denied." in capsys.readouterr().out
+
+
+def test_uninstall_removes_the_task(monkeypatch, capsys):
+    answers = {"/Query": Done(0, "<StartBoundary>2026-12-19T08:00:00</StartBoundary>"), "/Delete": Done(0)}
+    monkeypatch.setattr(leads_at_schedule, "schtasks", lambda *args: answers[args[0]])
+
+    leads_at_schedule.uninstall()
+
+    assert "Removed 'BoringStuffLeadsAT'." in capsys.readouterr().out
 
 
 def test_boring_setup_knows_the_leadsat_task(monkeypatch):
