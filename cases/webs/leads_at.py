@@ -6,12 +6,16 @@
 # leadsAT                 search, then create the draft in Outlook (Drafts)
 # leadsAT --lookback 30   search the last 30 days instead of leadsAT.lookbackDays
 # leadsAT --dry-run       search and print the digest - no draft, nothing remembered
+# leadsAT --no-summary    no Claude summaries (TED's own description instead)
 # leadsAT --status        the settings and the daily task
 #
 # The search is TED's anonymous Search API v3 (no key): the expert query in
 # leadsAT.query, OR'ed with the same CPV codes performed in Vienna (NUTS
 # AT13) whoever the buyer is, limited to the last leadsAT.lookbackDays days.
-# Each tender gets a score: how many of leadsAT.keywords its title has. The
+# Each tender gets a score: how many of leadsAT.keywords its title has, and
+# a Summary - one sentence, the roles and the technologies - that Claude
+# writes from its TED description (leads_at_summary.py; TED's description
+# is shown when Claude can't). The
 # draft (subject "Summary leads for AT YYYY-MM-DD") lists them by score,
 # then deadline, and is saved to Outlook's Drafts folder - never sent - with
 # the configured recipients filled in. A tender that was in a draft is
@@ -71,6 +75,8 @@ FIELDS = [
     "deadline-receipt-request-date-lot",
     "procedure-type",
     "publication-date",
+    "description-proc",
+    "description-lot",
 ]
 
 PROCEDURES = {
@@ -89,6 +95,9 @@ CSV_COLUMNS = [
     "Vienna",
     "Deadline",
     "Title",
+    "Summary",
+    "Roles",
+    "Technologies",
     "Buyer",
     "Value",
     "Currency",
@@ -117,8 +126,12 @@ class Tender:
     deadline: str  # YYYY-MM-DD, or ""
     procedure: str
     published: str  # YYYY-MM-DD
+    description: str = ""  # the buyer's own description on TED
     score: int = 0
     matched: list = field(default_factory=list)
+    summary: str = ""  # Claude's, or the start of the description (leads_at_summary.py)
+    roles: list = field(default_factory=list)
+    technologies: list = field(default_factory=list)
 
     @property
     def link(self):
@@ -308,7 +321,27 @@ def to_tender(notice):
         deadline=deadlines[0] if deadlines else "",
         procedure=PROCEDURES.get(procedure, procedure),
         published=day(notice.get("publication-date") or ""),
+        description=description(notice),
     )
+
+
+def description(notice):
+    """The procedure's description, then each lot's that says more."""
+    parts = [in_language(notice.get("description-proc"), "eng", "deu")]
+    for lot in as_list(lot_texts(notice.get("description-lot"))):
+        if lot and not any(lot in part for part in parts):
+            parts.append(lot)
+    return " ".join(part for part in parts if part)
+
+
+def lot_texts(value):
+    """The lot descriptions in one language (English, else German, else any)."""
+    if isinstance(value, dict):
+        for language in ("eng", "deu", *value):
+            if value.get(language):
+                return value[language]
+        return []
+    return value
 
 
 def score(tender, words):
@@ -378,6 +411,7 @@ def render_html(tenders, today, lookback):
             f"<td style='text-align:center'>{tender.score}{matched}</td>"
             f"<td><a href='{html.escape(tender.link)}'>{html.escape(tender.title or tender.number)}</a>{flags}"
             f"<br><small>{html.escape(tender.procedure)} · CPV {html.escape(', '.join(tender.cpv))}</small></td>"
+            f"<td>{summary_html(tender)}</td>"
             f"<td>{html.escape(tender.buyer)}</td>"
             f"<td style='white-space:nowrap'>{html.escape(tender.deadline or '-')}</td>"
             f"<td style='white-space:nowrap'>{html.escape(money(tender) or '-')}</td>"
@@ -391,10 +425,19 @@ def render_html(tenders, today, lookback):
         f"{'day' if lookback == 1 else 'days'}, by score (keywords in the title), then deadline. "
         "The full list is in the attached CSV.</p>"
         "<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse'>"
-        "<tr><th>Score</th><th>Tender</th><th>Buyer</th><th>Deadline</th><th>Value</th></tr>"
+        "<tr><th>Score</th><th>Tender</th><th>Summary</th><th>Buyer</th><th>Deadline</th><th>Value</th></tr>"
         + "".join(rows)
         + "</table></body></html>"
     )
+
+
+def summary_html(tender):
+    lines = [html.escape(tender.summary)] if tender.summary else []
+    if tender.roles:
+        lines.append(f"<small><b>Roles:</b> {html.escape(', '.join(tender.roles))}</small>")
+    if tender.technologies:
+        lines.append(f"<small><b>Tech:</b> {html.escape(', '.join(tender.technologies))}</small>")
+    return "<br>".join(lines) or "-"
 
 
 def render_empty(today, lookback):
@@ -427,6 +470,9 @@ def render_csv(tenders):
                 "yes" if t.vienna else "",
                 t.deadline,
                 cell(t.title),
+                cell(t.summary),
+                cell(", ".join(t.roles)),
+                cell(", ".join(t.technologies)),
                 cell(t.buyer),
                 t.value,
                 cell(t.currency),
@@ -447,6 +493,12 @@ def render_text(tenders):
     for t in tenders:
         vienna = " [Vienna]" if t.vienna else ""
         lines.append(f"{t.score:>2}  {t.deadline or '-':<10}  {t.title}{vienna}")
+        if t.summary:
+            lines.append(f"    {t.summary}")
+        details = [f"Roles: {', '.join(t.roles)}"] if t.roles else []
+        details += [f"Tech: {', '.join(t.technologies)}"] if t.technologies else []
+        if details:
+            lines.append(f"    {' | '.join(details)}")
         lines.append(f"    {t.buyer} | {money(t) or 'no value'} | {t.link}")
     return "\n".join(lines)
 
@@ -475,8 +527,18 @@ def draft_with_outlook(to, subject_text, body, attachment=None):
 # --- a run ------------------------------------------------------------------------
 
 
-def run(today=None, lookback=None, dry_run=False, post=requests.post, sleep=time.sleep, draft=None, log=print):
-    """Search, then draft the new tenders. Returns the exit code."""
+def run(
+    today=None,
+    lookback=None,
+    dry_run=False,
+    summaries=True,
+    post=requests.post,
+    sleep=time.sleep,
+    draft=None,
+    ask=None,
+    log=print,
+):
+    """Search, summarise, then draft the new tenders. Returns the exit code."""
     today = today or date.today()
     lookback = lookback or lookback_days()
     draft = draft or draft_with_outlook
@@ -496,6 +558,17 @@ def run(today=None, lookback=None, dry_run=False, post=requests.post, sleep=time
         tenders.append(score(tender, words))
     tenders = ordered(tenders)
     log(f"TED: {len(notices)} {'notice' if len(notices) == 1 else 'notices'} found, {len(tenders)} new.")
+    if tenders and summaries:
+        from cases.webs import leads_at_summary
+
+        options = {"ask": ask} if ask else {}
+        done = leads_at_summary.summarize(tenders, saved_value("leadsAT.model"), log=log, **options)
+        log(f"Summary: Claude summarised {done} of {len(tenders)}.")
+    elif tenders:
+        from cases.webs.leads_at_summary import fallback
+
+        for tender in tenders:
+            tender.summary = fallback(tender)
 
     if dry_run:
         if tenders:
@@ -606,6 +679,7 @@ def main(argv=None):
     )
     parser.add_argument("--lookback", type=int, metavar="DAYS", help="search the last DAYS days")
     group = parser.add_mutually_exclusive_group()
+    parser.add_argument("--no-summary", action="store_true", help="no Claude summaries - TED's description instead")
     group.add_argument("--dry-run", action="store_true", help="print the digest; no draft, nothing remembered")
     group.add_argument("--status", action="store_true", help="show the settings and the daily task")
     group.add_argument("--run", action="store_true", help=argparse.SUPPRESS)  # what the daily task runs
@@ -626,7 +700,7 @@ def main(argv=None):
     if not args.dry_run and sys.platform != "win32":
         print("leadsAT makes the draft in Outlook, which needs Windows - use --dry-run elsewhere.")
         sys.exit(1)
-    sys.exit(run(lookback=args.lookback, dry_run=args.dry_run))
+    sys.exit(run(lookback=args.lookback, dry_run=args.dry_run, summaries=not args.no_summary))
 
 
 if __name__ == "__main__":

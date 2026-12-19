@@ -45,6 +45,7 @@ EXPECTED_KEYS = {
     "leadsAT.lookbackDays",
     "leadsAT.emptyDraft",
     "leadsAT.time",
+    "leadsAT.model",
 }
 
 

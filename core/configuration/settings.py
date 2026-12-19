@@ -605,6 +605,15 @@ LEADS_SETTINGS = (
         choices=("off", "on"),
     ),
     Setting(
+        "leadsAT.model",
+        TEXT,
+        "sonnet",
+        "Tender summary model",
+        "The Claude model that writes leadsAT's Summary column (sonnet, haiku or opus); one call per 15 tenders.",
+        ("leadsAT",),
+        check_not_empty,
+    ),
+    Setting(
         "leadsAT.time",
         TIME,
         "08:00:00",
