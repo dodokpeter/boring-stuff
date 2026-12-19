@@ -218,3 +218,21 @@ def test_non_ascii_text_is_kept(clipboard):
     json_pretty.main(["--minify"])
 
     assert clipboard["value"] == '{"city":"Žilina","emoji":"😀","escaped":"ž"}'
+
+
+def test_a_lone_surrogate_stays_escaped(clipboard, capsys):
+    clipboard["value"] = '{"msg": "cut \\ud83d", "ok": "\\ud83d\\ude00"}'
+
+    json_pretty.main(["--minify"])
+
+    assert clipboard["value"] == '{"msg":"cut \\ud83d","ok":"😀"}'
+    assert "Minified and copied to clipboard:" in capsys.readouterr().out
+
+
+def test_a_repeated_lone_surrogate_key_can_be_noted(clipboard, capsys):
+    clipboard["value"] = '{"\\udc00": 1, "\\udc00": 2}'
+
+    json_pretty.main(["--minify"])
+
+    assert clipboard["value"] == '{"\\udc00":1,"\\udc00":2}'
+    assert 'NOTE: the key "\\udc00" is used' in capsys.readouterr().out
