@@ -338,6 +338,12 @@ JSON. Text inside string values is never changed; broken structure
 (missing brackets or commas, several JSON values) is not guessed at. See
 issue #95.
 
+Nothing in the data is changed on the way (issue #149): numbers are kept
+exactly as written (`1e400`, `12345678901234567.89`, `1.50`), text such as
+`Žilina` stays as it is (no `\u017d` escapes), and a key used twice in one
+object is kept twice - the console says `NOTE:` with the key. `NaN` and
+`Infinity` aren't JSON and are reported as an `ERROR:`.
+
 If the clipboard isn't valid JSON (even after the repairs), or is empty, it prints an upper-case
 `ERROR:` message and exits non-zero without touching the clipboard. For
 invalid JSON the message shows the line and column with a `^` marker under

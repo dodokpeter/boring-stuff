@@ -124,6 +124,9 @@ def test_true_false_null_and_numbers_are_kept():
         '{"a": 1',  # missing bracket
         '{"a": 1 "b": 2}',  # missing comma
         '{"a": 1}\n{"b": 2}',  # several values
+        '{"a": 1} see [1]',  # a whole value, then text and another value (issue #149)
+        '{"user": "x", "roles": ["a"]} retries: []',
+        "{'a': 1} and {'b': 2}",
         "this is not json",
         "{'a': 1",
     ],

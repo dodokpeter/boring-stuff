@@ -14,6 +14,7 @@ class Preview:
     text: str | None  # the result, or None if the action failed
     error: str | None = None
     notes: tuple = ()
+    warnings: tuple = ()
 
 
 def shorten(text, limit=SHOWN_CHARS):
@@ -53,7 +54,9 @@ class Palette:
         if action.name not in self._previews:
             try:
                 result = action.run(self.text)
-                self._previews[action.name] = Preview(result.text, notes=tuple(result.notes))
+                self._previews[action.name] = Preview(
+                    result.text, notes=tuple(result.notes), warnings=tuple(result.warnings)
+                )
             except TextActionError as error:
                 self._previews[action.name] = Preview(None, error=str(error))
         return self._previews[action.name]

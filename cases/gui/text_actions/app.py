@@ -185,8 +185,9 @@ class TextActionsApp(ctk.CTk):
             self.apply_button.configure(state="disabled")
             return
         self.set_textbox(self.result, shorten(preview.text))
-        notes = "Repaired: " + "; ".join(preview.notes) if preview.notes else ""
-        self.show_status(notes, MUTED)
+        notes = ["Repaired: " + "; ".join(preview.notes)] if preview.notes else []
+        notes += ["Note: " + "; ".join(preview.warnings)] if preview.warnings else []
+        self.show_status("\n".join(notes), MUTED)
         self.apply_button.configure(state="normal")
 
     def show_status(self, text, color):

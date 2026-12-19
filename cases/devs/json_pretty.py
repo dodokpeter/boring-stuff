@@ -15,11 +15,17 @@
 # line and column with a ^ marker, and a plain-language hint for common
 # causes (Jira markup, single quotes, trailing commas, ...) - the clipboard
 # is left unchanged - also when the repairs didn't help. See issue #93.
+#
+# Nothing in the data is changed on the way (issue #149): numbers are kept
+# exactly as written (1e400 or 12345678901234567.89 stay as they are; NaN
+# and Infinity aren't JSON and are reported), a key repeated in one object
+# is kept twice and a NOTE: says so, and text like "Žilina" stays as it is.
 
 import argparse
 import json
 import re
 import sys
+import uuid
 
 import pyperclip
 
@@ -106,23 +112,89 @@ def explain(text, error):
     return "\n".join(lines)
 
 
+class Pairs(dict):
+    """A JSON object with its keys in order, a repeated key included: the
+    encoder writes what items() returns, so nothing is dropped."""
+
+    def __init__(self, pairs):
+        super().__init__(pairs)
+        self.pairs = pairs
+
+    def items(self):
+        return self.pairs
+
+
+class NotJsonValue(Exception):
+    """NaN or Infinity: Python reads them, JSON has no such values."""
+
+
+class Loader:
+    """json.loads() that changes nothing: a number with a fraction or an
+    exponent is kept as its own text (a float would round it, or turn 1e400
+    into Infinity), NaN and Infinity are refused - they aren't JSON - and a
+    repeated key is kept and remembered."""
+
+    def __init__(self):
+        self.marker = f"number-{uuid.uuid4().hex}-"  # stands in for a number until it's written back
+        self.numbers = []
+        self.repeated = []
+
+    def number(self, text):
+        self.numbers.append(text)
+        return f"{self.marker}{len(self.numbers) - 1}"
+
+    def constant(self, name):
+        raise NotJsonValue(f"{name} is not a JSON value - JSON has no NaN or Infinity.")
+
+    def pairs(self, pairs):
+        seen = set()
+        for key, _value in pairs:
+            if key in seen and key not in self.repeated:
+                self.repeated.append(key)
+            seen.add(key)
+        return Pairs(pairs)
+
+    def load(self, text):
+        return json.loads(text, parse_float=self.number, parse_constant=self.constant, object_pairs_hook=self.pairs)
+
+    def dump(self, data, minify):
+        options = {"separators": (",", ":")} if minify else {"indent": 2}
+        text = json.dumps(data, ensure_ascii=False, allow_nan=False, **options)
+        return re.sub(rf'"{self.marker}(\d+)"', lambda match: self.numbers[int(match.group(1))], text)
+
+    def warnings(self):
+        return tuple(
+            f'the key "{key}" is used more than once in one object - every one is kept' for key in self.repeated
+        )
+
+
+def constant_error(error):
+    """The message for NaN or Infinity in the text."""
+    return "\n".join(["ERROR: The clipboard does not contain valid JSON - nothing was changed.", "", str(error)])
+
+
 def format_json(text, minify=False, strict=False):
-    """(formatted JSON, repair notes) for `text`: pretty-printed with a
-    2-space indent, or minified. Well-known mistakes are repaired first
-    unless `strict` - the notes list them. Raises TextActionError with the
-    explain() message if the text isn't (repairable) JSON."""
+    """(formatted JSON, repair notes, warnings) for `text`: pretty-printed
+    with a 2-space indent, or minified, with nothing in the data changed.
+    Well-known mistakes are repaired first unless `strict` - the notes list
+    them; the warnings say what is worth a look (a repeated key). Raises
+    TextActionError with the explain() message if the text isn't
+    (repairable) JSON."""
     notes = ()
+    loader = Loader()
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError as e:
-        repaired = None if strict else repair(text)
-        if repaired is None:
-            raise TextActionError(explain(text, e)) from e
-        data = json.loads(repaired.text)
-        notes = tuple(repaired.notes)
-    if minify:
-        return json.dumps(data, separators=(",", ":")), notes
-    return json.dumps(data, indent=2), notes
+        try:
+            data = loader.load(text)
+        except json.JSONDecodeError as e:
+            repaired = None if strict else repair(text)
+            if repaired is None:
+                raise TextActionError(explain(text, e)) from e
+            loader = Loader()
+            data = loader.load(repaired.text)
+            notes = tuple(repaired.notes)
+    except NotJsonValue as e:
+        raise TextActionError(constant_error(e)) from e
+    return loader.dump(data, minify), notes, loader.warnings()
 
 
 def main(argv=None):
@@ -141,7 +213,7 @@ def main(argv=None):
         sys.exit(1)
 
     try:
-        formatted, notes = format_json(text, minify=args.minify, strict=args.strict)
+        formatted, notes, warnings = format_json(text, minify=args.minify, strict=args.strict)
     except TextActionError as e:
         print(e)
         sys.exit(1)
@@ -149,6 +221,10 @@ def main(argv=None):
         print("REPAIRED: the clipboard was not valid JSON - fixed before formatting:")
         for note in notes:
             print(f"  - {note}")
+        print()
+    for warning in warnings:
+        print(f"NOTE: {warning}")
+    if warnings:
         print()
 
     pyperclip.copy(formatted)

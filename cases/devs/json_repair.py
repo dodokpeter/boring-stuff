@@ -162,6 +162,16 @@ def parses(text):
     return True
 
 
+def starts_a_value(text):
+    """True if `text` begins with a complete JSON value (text after it
+    allowed)."""
+    try:
+        json.JSONDecoder().raw_decode(text)
+    except json.JSONDecodeError:
+        return False
+    return True
+
+
 def repair(text):
     """A Repaired(text, notes) whose text is valid JSON, or None if the known
     repairs don't make it valid. Meant for text that already failed strict
@@ -176,6 +186,8 @@ def repair(text):
             break  # another JSON value before it - several values aren't guessed at
         fixed, counts = fix_tokens(core[start : end + 1])
         if not parses(fixed):
+            if starts_a_value(fixed):
+                return None  # a whole value here and more after it: which one is meant isn't guessed (issue #149)
             continue
         result = notes + token_notes(counts)
         if core[:start].strip():

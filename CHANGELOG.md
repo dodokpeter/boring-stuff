@@ -367,6 +367,15 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `json-pretty` (and the Text actions palette) no longer changes the data
+  (issue #149): numbers are kept as written (`1e400` used to become the
+  invalid `Infinity`, `12345678901234567.89` a rounded float), `NaN` and
+  `Infinity` are reported as not JSON, a key repeated in one object is kept
+  and a `NOTE:` says so (it used to drop all but the last), and non-ASCII
+  text is no longer turned into `\uXXXX` escapes. A repair no longer
+  returns a later value when the text starts with a whole JSON value
+  followed by more text (`{"a": 1} see [1]` became `[1]`) - that is now an
+  error.
 - `translate`: with nothing highlighted it sent whatever was on the
   clipboard (a copied password, too) to Claude. Now nothing is sent and
   the window says nothing is highlighted (issue #150). Elsewhere than on
