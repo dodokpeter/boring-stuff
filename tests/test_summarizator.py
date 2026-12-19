@@ -689,6 +689,24 @@ def test_implausible_detection_reply_falls_back_to_the_document_instruction(tmp_
     assert "Output language: the same language as the document" in claude.prompts[0]
 
 
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("English", "English"),
+        ("english\n", "English"),
+        ("**Slovak**.", "Slovak"),
+        ("## German", "German"),
+        ("The text is written in English.", None),
+        ("## Summary\n- a fact", None),
+        ("English or German", None),
+    ],
+)
+def test_detect_language_accepts_only_a_one_word_reply(claude, reply, expected):
+    claude.detected_language = reply
+
+    assert summarizator.detect_language("claude", "Some text.") == expected
+
+
 # --- a queued run (batch) reads only files in the cloud folder ----------------------
 
 
