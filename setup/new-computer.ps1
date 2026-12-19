@@ -5,7 +5,7 @@
 #   .\setup\new-computer.ps1 -DryRun                   show what it would do
 #   .\setup\new-computer.ps1                           programs, setup.ps1, taskbar, Explorer menu
 #   .\setup\new-computer.ps1 -RestoreFrom OLD-PC       ... and the settings of OLD-PC (config-backup)
-#   .\setup\new-computer.ps1 -Integrations taskbar,explorer-menu,hotkeys,vocab,batch
+#   .\setup\new-computer.ps1 -Integrations taskbar,explorer-menu,hotkeys,vocab,leadsAT,batch
 #   .\setup\new-computer.ps1 -SkipPrograms             without winget
 #
 # Windows blocks scripts until you allow them, so on a new computer start it
@@ -21,7 +21,7 @@
 #      asks for cloud.folder if not set, and before overwriting a file.
 #   4. The Windows integration: boring-setup <target> for each of
 #      -Integrations ("batch" is batch-schedule). Restored settings come
-#      first, so hotkeys and vocab use them.
+#      first, so hotkeys, vocab and leadsAT use them.
 
 [CmdletBinding()]
 param(
@@ -32,7 +32,7 @@ param(
 )
 
 # A comma list arrives as one string through powershell -File: split it here.
-$known = @("taskbar", "explorer-menu", "hotkeys", "vocab", "batch")
+$known = @("taskbar", "explorer-menu", "hotkeys", "vocab", "leadsAT", "batch")
 $Integrations = @($Integrations | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $unknown = @($Integrations | Where-Object { $known -notcontains $_ })
 if ($unknown.Count -gt 0) {

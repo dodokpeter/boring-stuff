@@ -38,6 +38,7 @@ SECTION_TITLES = {
     "hotkeys": "Hotkeys",
     "me": "Me",
     "vocab": "Vocabulary",
+    "leadsAT": "Tender leads (AT)",
 }
 OTHER = "Other"
 
