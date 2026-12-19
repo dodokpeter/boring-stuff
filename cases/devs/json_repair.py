@@ -176,10 +176,12 @@ def blocks_a_later_start(prefix):
     """True if the JSON can't start after `prefix`: the start would be
     inside a bracket opened in the prefix (truncated JSON: '{"items": [1, 2]'
     must not become [1, 2]), or the prefix holds a closed {...} / [...] that
-    looks like JSON - a quote or a colon in it - but didn't parse (broken
-    JSON followed by another value). A bracket of plain text, such as
-    "[INFO]", doesn't count (issue #149)."""
-    depth, looks_like_json, in_string, i = 0, False, False, 0
+    looks like JSON but didn't parse (broken JSON followed by another
+    value). Looks like JSON: a double-quoted string in it, a single-quoted
+    one opened right after a bracket or a comma, or a colon directly inside
+    {...}. A bracket of plain text, such as "[INFO]" or a log time
+    "[2026-12-19 12:30:01]", doesn't count (issue #149)."""
+    stack, looks_like_json, in_string, last, i = [], False, False, "", 0
     while i < len(prefix):
         c = prefix[i]
         if in_string:
@@ -189,19 +191,23 @@ def blocks_a_later_start(prefix):
                 in_string = False
         elif c == '"':
             in_string = True
-            looks_like_json = looks_like_json or depth > 0
+            looks_like_json = looks_like_json or bool(stack)
         elif c in "{[":
-            depth += 1
-        elif c in "}]" and depth:
-            depth -= 1
-            if depth == 0 and looks_like_json:
+            stack.append(c)
+        elif c in "}]" and stack:
+            stack.pop()
+            if not stack and looks_like_json:
                 return True
-        elif c in ":'" and depth:
+        elif c == "'" and stack and last in "{[,":
             looks_like_json = True
-        if depth == 0 and c in "}]":
+        elif c == ":" and stack and stack[-1] == "{":
+            looks_like_json = True
+        if not stack and c in "}]":
             looks_like_json = False
+        if not c.isspace():
+            last = c
         i += 1
-    return depth > 0
+    return bool(stack)
 
 
 def repair(text):

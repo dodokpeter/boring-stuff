@@ -64,6 +64,9 @@ def test_the_jira_example_from_the_report():
         ("[INFO] got [1, 2]", [1, 2], "removed the text before the JSON"),
         ("{user} said [x] then {'a': 1,}", {"a": 1}, "removed the text before the JSON"),
         ('see "{" and [1, 2]', [1, 2], "removed the text before the JSON"),
+        ('[2026-12-19 12:30:01] INFO {"a": 1}', {"a": 1}, "removed the text before the JSON"),
+        ("[docs: see here] got {'a': 1}", {"a": 1}, "removed the text before the JSON"),
+        ("[it's done] got [1, 2]", [1, 2], "removed the text before the JSON"),
         ('{"a": 1} -- end of log', {"a": 1}, "removed the text after the JSON"),
     ],
 )
@@ -133,6 +136,8 @@ def test_true_false_null_and_numbers_are_kept():
         '{"user": {"name": "x"}',
         '{"id": 1 "tags": "x"} see [1]',  # broken JSON, then another value
         "{'id': 1 'tags': 'x'} see [1]",
+        "{id: 1 tags: 2} see [1]",  # unquoted keys: the colon inside {...} still counts
+        "[{'a': 1 'b': 2}] then [1]",
         "this is not json",
         "{'a': 1",
     ],
