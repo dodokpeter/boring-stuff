@@ -172,6 +172,38 @@ def starts_a_value(text):
     return True
 
 
+def blocks_a_later_start(prefix):
+    """True if the JSON can't start after `prefix`: the start would be
+    inside a bracket opened in the prefix (truncated JSON: '{"items": [1, 2]'
+    must not become [1, 2]), or the prefix holds a closed {...} / [...] that
+    looks like JSON - a quote or a colon in it - but didn't parse (broken
+    JSON followed by another value). A bracket of plain text, such as
+    "[INFO]", doesn't count (issue #149)."""
+    depth, looks_like_json, in_string, i = 0, False, False, 0
+    while i < len(prefix):
+        c = prefix[i]
+        if in_string:
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                in_string = False
+        elif c == '"':
+            in_string = True
+            looks_like_json = looks_like_json or depth > 0
+        elif c in "{[":
+            depth += 1
+        elif c in "}]" and depth:
+            depth -= 1
+            if depth == 0 and looks_like_json:
+                return True
+        elif c in ":'" and depth:
+            looks_like_json = True
+        if depth == 0 and c in "}]":
+            looks_like_json = False
+        i += 1
+    return depth > 0
+
+
 def repair(text):
     """A Repaired(text, notes) whose text is valid JSON, or None if the known
     repairs don't make it valid. Meant for text that already failed strict
@@ -184,6 +216,8 @@ def repair(text):
             break
         if core[:start].rstrip().endswith(("}", "]")):
             break  # another JSON value before it - several values aren't guessed at
+        if blocks_a_later_start(core[:start]):
+            break  # inside, or after, broken JSON - a part of it isn't guessed at
         fixed, counts = fix_tokens(core[start : end + 1])
         if not parses(fixed):
             if starts_a_value(fixed):

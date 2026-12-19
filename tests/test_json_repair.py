@@ -62,6 +62,8 @@ def test_the_jira_example_from_the_report():
         ),
         ('Response 200: {"a": 1}', {"a": 1}, "removed the text before the JSON"),
         ("[INFO] got [1, 2]", [1, 2], "removed the text before the JSON"),
+        ("{user} said [x] then {'a': 1,}", {"a": 1}, "removed the text before the JSON"),
+        ('see "{" and [1, 2]', [1, 2], "removed the text before the JSON"),
         ('{"a": 1} -- end of log', {"a": 1}, "removed the text after the JSON"),
     ],
 )
@@ -127,6 +129,10 @@ def test_true_false_null_and_numbers_are_kept():
         '{"a": 1} see [1]',  # a whole value, then text and another value (issue #149)
         '{"user": "x", "roles": ["a"]} retries: []',
         "{'a': 1} and {'b': 2}",
+        '{"items": [1, 2, 3]',  # truncated: the inner value isn't taken for the whole
+        '{"user": {"name": "x"}',
+        '{"id": 1 "tags": "x"} see [1]',  # broken JSON, then another value
+        "{'id': 1 'tags': 'x'} see [1]",
         "this is not json",
         "{'a': 1",
     ],

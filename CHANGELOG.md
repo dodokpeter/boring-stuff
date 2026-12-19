@@ -372,10 +372,11 @@ not backfilled here.
   invalid `Infinity`, `12345678901234567.89` a rounded float), `NaN` and
   `Infinity` are reported as not JSON, a key repeated in one object is kept
   and a `NOTE:` says so (it used to drop all but the last), and non-ASCII
-  text is no longer turned into `\uXXXX` escapes. A repair no longer
-  returns a later value when the text starts with a whole JSON value
-  followed by more text (`{"a": 1} see [1]` became `[1]`) - that is now an
-  error.
+  text is no longer turned into `\uXXXX` escapes (a lone surrogate such as
+  `\ud83d` stays escaped). A repair no longer returns a later or inner
+  value: after a whole JSON value and more text (`{"a": 1} see [1]` became
+  `[1]`), in truncated JSON (`{"items": [1, 2, 3]` became `[1,2,3]`) or
+  after broken JSON - those are now errors.
 - `translate`: with nothing highlighted it sent whatever was on the
   clipboard (a copied password, too) to Claude. Now nothing is sent and
   the window says nothing is highlighted (issue #150). Elsewhere than on

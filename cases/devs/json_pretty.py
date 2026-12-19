@@ -124,6 +124,15 @@ class Pairs(dict):
         return self.pairs
 
 
+LONE_SURROGATE = re.compile(r"[\ud800-\udfff]")
+
+
+def escape_surrogates(text):
+    """A lone surrogate (JSON cut inside an emoji: "\\ud83d") written back as
+    the \\uXXXX escape it was: it can't be printed or used as text."""
+    return LONE_SURROGATE.sub(lambda match: f"\\u{ord(match.group()):04x}", text)
+
+
 class NotJsonValue(Exception):
     """NaN or Infinity: Python reads them, JSON has no such values."""
 
@@ -159,12 +168,13 @@ class Loader:
 
     def dump(self, data, minify):
         options = {"separators": (",", ":")} if minify else {"indent": 2}
-        text = json.dumps(data, ensure_ascii=False, allow_nan=False, **options)
+        text = escape_surrogates(json.dumps(data, ensure_ascii=False, allow_nan=False, **options))
         return re.sub(rf'"{self.marker}(\d+)"', lambda match: self.numbers[int(match.group(1))], text)
 
     def warnings(self):
         return tuple(
-            f'the key "{key}" is used more than once in one object - every one is kept' for key in self.repeated
+            f'the key "{escape_surrogates(key)}" is used more than once in one object - every one is kept'
+            for key in self.repeated
         )
 
 
