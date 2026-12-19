@@ -176,7 +176,23 @@ def test_main_sends_only_the_highlighted_text_never_the_clipboard(monkeypatch, c
     monkeypatch.setattr(translate.single_instance, "set_app_id", lambda app_id: None)
     monkeypatch.setattr(translate.ctk, "set_appearance_mode", lambda mode: None)
     monkeypatch.setattr(translate, "mouse_position", lambda: None)
+    monkeypatch.setattr(translate.sys, "platform", "win32")
 
     translate.main([])
 
     assert started == [sent]
+
+
+def test_main_elsewhere_than_on_windows_says_it_works_only_there(monkeypatch):
+    from cases.vocab import translate
+
+    shown = []
+    monkeypatch.setattr(translate.sys, "platform", "linux")
+    monkeypatch.setattr(translate, "ensure_allowed", lambda *a, **k: None)
+    monkeypatch.setattr(translate.messagebox, "showerror", lambda title, text: shown.append(text))
+    monkeypatch.setattr(translate.selection, "highlighted_text", lambda: pytest.fail("nothing may be read"))
+
+    with pytest.raises(SystemExit):
+        translate.main([])
+
+    assert "only on Windows" in shown[0]

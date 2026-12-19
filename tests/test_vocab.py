@@ -85,6 +85,27 @@ def test_a_damaged_line_is_skipped_and_kept():
     assert path.read_text(encoding="utf-8").splitlines()[-1] == "not json"  # still there
 
 
+def test_elsewhere_than_on_windows_nothing_is_read_from_the_clipboard(monkeypatch):
+    monkeypatch.setattr(selection.sys, "platform", "linux")
+    monkeypatch.setattr("pyperclip.paste", lambda: pytest.fail("the clipboard may not be read"))
+
+    assert selection.highlighted_text() == ("", False)
+
+
+def test_a_line_separator_inside_a_pick_does_not_split_it():
+    vocabulary.add_pick(word(context="Erst\u2028dann der Tisch.", context_sk="x"), now=TODAY)
+    path = vocabulary.vocabulary_path()
+    before = path.read_text(encoding="utf-8")
+
+    picks = vocabulary.read_picks()
+    assert len(picks) == 1 and "\u2028" in picks[0]["context"]
+    vocabulary.mark_sent([picks[0]["id"]], TODAY)
+
+    after = path.read_text(encoding="utf-8")
+    assert after.count("\n") == before.count("\n") == 1
+    assert vocabulary.read_picks()[0]["context"] == "Erst\u2028dann der Tisch."
+
+
 def test_set_levels_keeps_a_damaged_line_where_it_was():
     vocabulary.add_pick(word(), now=TODAY)
     path = vocabulary.vocabulary_path()

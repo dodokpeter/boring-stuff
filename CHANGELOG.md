@@ -369,11 +369,15 @@ not backfilled here.
 ### Fixed
 - `translate`: with nothing highlighted it sent whatever was on the
   clipboard (a copied password, too) to Claude. Now nothing is sent and
-  the window says nothing is highlighted (issue #150).
+  the window says nothing is highlighted (issue #150). Elsewhere than on
+  Windows, where it could only read the clipboard, `translate` now says it
+  works only on Windows.
 - `translate`: a result in a language that isn't one of yours could still
   be added with Enter. It can't any more (issue #150).
 - `vocab-digest`: a damaged line in `vocabulary.jsonl` was deleted the next
-  time the file was rewritten. It is now kept as it is (issue #150).
+  time the file was rewritten. It is now kept as it is, and a pick whose
+  copied sentence holds a Unicode line separator (U+2028) is no longer
+  split in two (issue #150).
 - `vocab-digest`: a word whose letters also appear in an escape (`amp` in
   "Rock & roll ... amp") was put in bold inside `&amp;` (issue #150).
 - `vocab-digest`: an error in the scheduled run was lost, and a failure to
