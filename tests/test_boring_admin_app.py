@@ -147,6 +147,39 @@ def test_vocabulary_levels_are_edited_in_rows(app):
     assert not app.model.is_set("vocab.levels")
 
 
+def test_two_rows_for_one_command_block_saving(app):
+    app.select("Hotkeys")
+    card = next(c for c in cards(app) if c.entry.key == "hotkeys")
+
+    card.add_hotkey_row("clipsave", "^!s")
+    card.add_hotkey_row("clipsave", "^!c")
+    card.hotkeys_changed()
+
+    assert "same command: clipsave" in app.model.error("hotkeys")
+    assert app.save_button.cget("state") == "disabled"
+
+    card.remove_hotkey_row(card.hotkey_rows[1])
+    assert app.model.error("hotkeys") is None
+    assert app.save_button.cget("state") == "normal"
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "editor"),
+    [("Vocabulary", "vocab.languages", "language"), ("Vocabulary", "vocab.levels", "level")],
+)
+def test_two_rows_for_one_language_block_saving(app, section, key, editor):
+    app.select(section)
+    card = next(c for c in cards(app) if c.entry.key == key)
+    add = getattr(card, f"add_{editor}_row")
+
+    add("fr", "francúzština" if editor == "language" else "B1")
+    add("fr", "French" if editor == "language" else "A2")
+    getattr(card, f"{editor}s_changed")()
+
+    assert "same language code: fr" in app.model.error(key)
+    assert app.save_button.cget("state") == "disabled"
+
+
 @pytest.mark.parametrize(
     ("section", "key", "value"),
     [

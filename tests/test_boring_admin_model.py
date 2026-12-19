@@ -11,6 +11,7 @@ from cases.gui.boring_admin.model import (
     ExternalChangeError,
     InvalidValuesError,
     read_notes,
+    repeated_rows,
 )
 
 CONFIG = """\
@@ -108,6 +109,42 @@ def test_an_invalid_change_blocks_saving(model, path):
     with pytest.raises(InvalidValuesError):
         model.save()
     assert path.read_text(encoding="utf-8") == CONFIG
+
+
+def test_repeated_rows_names_each_repeated_key_once():
+    assert repeated_rows(["clipsave", "yt"], "command") is None
+    message = repeated_rows(["clipsave", "yt", "clipsave", "clipsave", ""], "command")
+    assert message == "Two rows have the same command: clipsave - keep one row each."
+    assert "(empty)" in repeated_rows(["", ""], "language code")
+
+
+def test_a_row_problem_is_shown_and_blocks_saving(model, path):
+    model.set_value("hotkeys", {"clipsave": "^!c"})
+    model.set_row_problem("hotkeys", repeated_rows(["clipsave", "clipsave"], "command"))
+
+    assert "clipsave" in model.error("hotkeys")
+    assert "hotkeys" in model.errors()
+    with pytest.raises(InvalidValuesError):
+        model.save()
+    assert path.read_text(encoding="utf-8") == CONFIG
+
+    model.set_row_problem("hotkeys", None)
+    assert model.error("hotkeys") is None
+
+
+def test_a_row_problem_blocks_saving_even_when_the_value_is_unchanged(model):
+    model.set_row_problem("vocab.languages", "Two rows have the same language code: en - keep one row each.")
+
+    assert "vocab.languages" in model.errors()
+
+
+def test_reset_clears_a_row_problem(model):
+    model.set_value("hotkeys", {"clipsave": "^!c"})
+    model.set_row_problem("hotkeys", "x")
+
+    model.reset("hotkeys")
+
+    assert model.error("hotkeys") is None
 
 
 def test_an_unset_required_key_is_shown_but_does_not_block_other_changes(model):

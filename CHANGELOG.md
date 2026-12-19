@@ -367,6 +367,14 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- Boring admin: two rows for one command (hotkeys) or one language code
+  (languages, levels) were merged into one on saving, and the other was
+  lost without a word. Such rows are now shown as an error and block
+  saving (issue #156).
+- `summarizator`: a language-detection reply that is not one word
+  ("The text is written in English.") gave "The" as the output language.
+  Such a reply is now ignored, and the summary is written in the
+  document's own language (issue #156).
 - `vocab-digest`: no email came on a morning the laptop slept through -
   it woke for a moment, the task started and was suspended with it, and
   Windows stopped it without trying again that day. The task now also

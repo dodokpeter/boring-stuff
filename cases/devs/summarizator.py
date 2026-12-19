@@ -809,7 +809,9 @@ def combine_prompt(file_name, language, part_summaries, size=None):
 
 
 LANGUAGE_SAMPLE_CHARS = 3000
-LANGUAGE_NAME = re.compile(r"[A-Za-z]+")
+# The whole reply must be one word - Markdown and punctuation around it are
+# ignored ("**English**.") - or it is no language name at all (issue #156).
+LANGUAGE_NAME = re.compile(r"[\W_]*([A-Za-z]+)[\W_]*")
 
 
 def detect_language(executable, text):
@@ -826,10 +828,10 @@ def detect_language(executable, text):
         "<document> written? Answer with just its English name, one word (e.g. English, Slovak).\n\n"
         f"<document>\n{sample}\n</document>\n",
     )
-    match = LANGUAGE_NAME.search(reply)
-    if match is None or len(match.group(0)) > 20:
+    match = LANGUAGE_NAME.fullmatch(reply)
+    if match is None or len(match.group(1)) > 20:
         return None
-    return match.group(0).capitalize()
+    return match.group(1).capitalize()
 
 
 def elapsed(start):

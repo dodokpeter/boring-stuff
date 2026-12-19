@@ -177,6 +177,20 @@ def walk_leaves(data, prefix=()):
             yield path, value
 
 
+def repeated_rows(keys, what):
+    """The message for row keys that appear more than once, or None: rows
+    with one key would collapse into one entry and the others be lost."""
+    seen, repeated = set(), []
+    for key in keys:
+        if key in seen and key not in repeated:
+            repeated.append(key)
+        seen.add(key)
+    if not repeated:
+        return None
+    names = ", ".join(key or "(empty)" for key in repeated)
+    return f"Two rows have the same {what}: {names} - keep one row each."
+
+
 def to_plain(value):
     if isinstance(value, dict):
         return {str(k): to_plain(v) for k, v in value.items()}
@@ -212,6 +226,7 @@ class ConfigModel:
         self.original_values = {entry.key: self.stored(entry) for entry in self.build_entries()}
         self.values = dict(self.original_values)  # key -> value, or MISSING
         self.notes = {}  # key -> edited note text
+        self.row_problems = {}  # key -> what is wrong with a row editor's rows (issue #156)
         self.entries = self.build_entries()
 
     def build_entries(self):
@@ -296,11 +311,21 @@ class ConfigModel:
         else:
             self.reset(key)
 
+    def set_row_problem(self, key, message):
+        """What is wrong with the rows a row editor shows for `key` that its
+        value can't show - two rows with one key collapse into one entry.
+        None clears it. A problem blocks saving like an invalid value."""
+        if message:
+            self.row_problems[key] = message
+        else:
+            self.row_problems.pop(key, None)
+
     def reset(self, key):
         """Back to the default: the key is removed from the file."""
         if not self.entry(key).registered:
             raise ValueError("Only registry settings have a default to reset to.")
         self.values[key] = MISSING
+        self.row_problems.pop(key, None)
         self.notes.pop(key, None)  # the note goes with the key
 
     def error(self, key):
@@ -308,6 +333,8 @@ class ConfigModel:
         entry = self.entry(key)
         if not entry.registered:
             return None
+        if key in self.row_problems:
+            return self.row_problems[key]
         if self.values[key] is MISSING:
             return "Required - not set yet." if entry.setting.required else None
         try:
@@ -324,8 +351,10 @@ class ConfigModel:
         return {
             key: message
             for key in self.values
-            if self.values[key] != self.original_values[key]
-            and self.values[key] is not MISSING
+            if (
+                key in self.row_problems
+                or (self.values[key] != self.original_values[key] and self.values[key] is not MISSING)
+            )
             and (message := self.error(key))
         }
 

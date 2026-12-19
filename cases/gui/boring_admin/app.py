@@ -20,6 +20,7 @@ from cases.gui.boring_admin.model import (
     ConfigModel,
     ExternalChangeError,
     InvalidValuesError,
+    repeated_rows,
 )
 from core import policy
 from core.configuration import settings as registry
@@ -214,16 +215,18 @@ class Card(ctk.CTkFrame):
         record[3].configure(text=text)
 
     def hotkeys_changed(self):
-        value = {}
+        value, keys = {}, []
         for record in self.hotkey_rows:
             command, hotkey = record[1].get().strip(), record[2].get().strip()
             self.show_hotkey_meaning(record)
             if command or hotkey:
                 value[command] = hotkey
+                keys.append(command)
         if value:
             self.model.set_value(self.entry.key, value)
         else:
             self.model.reset(self.entry.key)  # no hotkeys is the default
+        self.model.set_row_problem(self.entry.key, repeated_rows(keys, "command"))
         self.changed()
 
     def build_languages(self):
@@ -262,12 +265,14 @@ class Card(ctk.CTkFrame):
         self.languages_changed()
 
     def languages_changed(self):
-        value = {}
+        value, keys = {}, []
         for _row, code_entry, name_entry in self.language_rows:
             code, name = code_entry.get().strip(), name_entry.get().strip()
             if code or name:
                 value[code] = name
+                keys.append(code)
         self.model.set_value(self.entry.key, value)  # an empty list is shown as an error
+        self.model.set_row_problem(self.entry.key, repeated_rows(keys, "language code"))
         self.changed()
 
     def build_levels(self):
@@ -308,15 +313,17 @@ class Card(ctk.CTkFrame):
         self.levels_changed()
 
     def levels_changed(self):
-        value = {}
+        value, keys = {}, []
         for _row, code_box, level_box in self.level_rows:
             code, level = code_box.get().strip(), level_box.get().strip()
             if code or level:
                 value[code] = level.upper()
+                keys.append(code)
         if value:
             self.model.set_value(self.entry.key, value)
         else:
             self.model.reset(self.entry.key)  # no levels is the default: B1 everywhere
+        self.model.set_row_problem(self.entry.key, repeated_rows(keys, "language code"))
         self.changed()
 
     def command_switched(self, name):
