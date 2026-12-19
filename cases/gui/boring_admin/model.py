@@ -227,6 +227,7 @@ class ConfigModel:
         self.values = dict(self.original_values)  # key -> value, or MISSING
         self.notes = {}  # key -> edited note text
         self.row_problems = {}  # key -> what is wrong with a row editor's rows (issue #156)
+        self.problem_rows = {}  # key -> those rows, so a re-rendered card shows them all
         self.entries = self.build_entries()
 
     def build_entries(self):
@@ -311,14 +312,19 @@ class ConfigModel:
         else:
             self.reset(key)
 
-    def set_row_problem(self, key, message):
+    def set_row_problem(self, key, message, rows=()):
         """What is wrong with the rows a row editor shows for `key` that its
         value can't show - two rows with one key collapse into one entry.
-        None clears it. A problem blocks saving like an invalid value."""
+        The rows - (key, value) pairs - are kept with it: the value has lost
+        one of them, and a card built again (another section, a search)
+        must still show every row. None clears both. A problem blocks
+        saving like an invalid value."""
         if message:
             self.row_problems[key] = message
+            self.problem_rows[key] = list(rows)
         else:
             self.row_problems.pop(key, None)
+            self.problem_rows.pop(key, None)
 
     def reset(self, key):
         """Back to the default: the key is removed from the file."""
@@ -326,6 +332,7 @@ class ConfigModel:
             raise ValueError("Only registry settings have a default to reset to.")
         self.values[key] = MISSING
         self.row_problems.pop(key, None)
+        self.problem_rows.pop(key, None)
         self.notes.pop(key, None)  # the note goes with the key
 
     def error(self, key):

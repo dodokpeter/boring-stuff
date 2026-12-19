@@ -142,6 +142,12 @@ class Card(ctk.CTkFrame):
         value = self.model.value(self.entry.key)
         return value if isinstance(value, dict) else {}
 
+    def stored_rows(self):
+        """The rows a row editor shows: those kept with a repeated-row error
+        (the value has lost one of them), otherwise the value's items."""
+        rows = self.model.problem_rows.get(self.entry.key)
+        return rows if rows is not None else list(self.stored_mapping().items())
+
     def build_commands(self):
         """One switch per installed command - on means allowed on this
         device (issue #103)."""
@@ -174,7 +180,7 @@ class Card(ctk.CTkFrame):
         self.hotkey_rows = []
         self.hotkeys_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
         self.hotkeys_frame.pack(fill="x")
-        for command, hotkey in self.stored_mapping().items():
+        for command, hotkey in self.stored_rows():
             self.add_hotkey_row(command, hotkey)
         ctk.CTkButton(self.control, text="+ Hotkey", width=90, command=lambda: self.add_hotkey_row("", "")).pack(
             anchor="w", pady=(6, 0)
@@ -215,18 +221,18 @@ class Card(ctk.CTkFrame):
         record[3].configure(text=text)
 
     def hotkeys_changed(self):
-        value, keys = {}, []
+        value, rows = {}, []
         for record in self.hotkey_rows:
             command, hotkey = record[1].get().strip(), record[2].get().strip()
             self.show_hotkey_meaning(record)
             if command or hotkey:
                 value[command] = hotkey
-                keys.append(command)
+                rows.append((command, hotkey))
         if value:
             self.model.set_value(self.entry.key, value)
         else:
             self.model.reset(self.entry.key)  # no hotkeys is the default
-        self.model.set_row_problem(self.entry.key, repeated_rows(keys, "command"))
+        self.model.set_row_problem(self.entry.key, repeated_rows([k for k, _ in rows], "command"), rows)
         self.changed()
 
     def build_languages(self):
@@ -234,7 +240,7 @@ class Card(ctk.CTkFrame):
         self.language_rows = []
         self.languages_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
         self.languages_frame.pack(fill="x")
-        for code, name in self.stored_mapping().items():
+        for code, name in self.stored_rows():
             self.add_language_row(code, name)
         ctk.CTkButton(self.control, text="+ Language", width=90, command=lambda: self.add_language_row("", "")).pack(
             anchor="w", pady=(6, 0)
@@ -265,14 +271,14 @@ class Card(ctk.CTkFrame):
         self.languages_changed()
 
     def languages_changed(self):
-        value, keys = {}, []
+        value, rows = {}, []
         for _row, code_entry, name_entry in self.language_rows:
             code, name = code_entry.get().strip(), name_entry.get().strip()
             if code or name:
                 value[code] = name
-                keys.append(code)
+                rows.append((code, name))
         self.model.set_value(self.entry.key, value)  # an empty list is shown as an error
-        self.model.set_row_problem(self.entry.key, repeated_rows(keys, "language code"))
+        self.model.set_row_problem(self.entry.key, repeated_rows([k for k, _ in rows], "language code"), rows)
         self.changed()
 
     def build_levels(self):
@@ -280,7 +286,7 @@ class Card(ctk.CTkFrame):
         self.level_rows = []
         self.levels_frame = ctk.CTkFrame(self.control, fg_color="transparent", width=1, height=1)
         self.levels_frame.pack(fill="x")
-        for code, level in self.stored_mapping().items():
+        for code, level in self.stored_rows():
             self.add_level_row(code, level)
         ctk.CTkButton(self.control, text="+ Level", width=90, command=lambda: self.add_level_row("", "")).pack(
             anchor="w", pady=(6, 0)
@@ -313,17 +319,17 @@ class Card(ctk.CTkFrame):
         self.levels_changed()
 
     def levels_changed(self):
-        value, keys = {}, []
+        value, rows = {}, []
         for _row, code_box, level_box in self.level_rows:
             code, level = code_box.get().strip(), level_box.get().strip()
             if code or level:
                 value[code] = level.upper()
-                keys.append(code)
+                rows.append((code, level.upper()))
         if value:
             self.model.set_value(self.entry.key, value)
         else:
             self.model.reset(self.entry.key)  # no levels is the default: B1 everywhere
-        self.model.set_row_problem(self.entry.key, repeated_rows(keys, "language code"))
+        self.model.set_row_problem(self.entry.key, repeated_rows([k for k, _ in rows], "language code"), rows)
         self.changed()
 
     def command_switched(self, name):

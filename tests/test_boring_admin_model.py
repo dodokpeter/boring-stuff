@@ -132,6 +132,16 @@ def test_a_row_problem_is_shown_and_blocks_saving(model, path):
     assert model.error("hotkeys") is None
 
 
+def test_the_rows_are_kept_with_their_problem(model):
+    rows = [("clipsave", "^!s"), ("clipsave", "^!c")]
+    model.set_row_problem("hotkeys", repeated_rows(["clipsave", "clipsave"], "command"), rows)
+
+    assert model.problem_rows["hotkeys"] == rows
+
+    model.set_row_problem("hotkeys", None)
+    assert "hotkeys" not in model.problem_rows
+
+
 def test_a_row_problem_blocks_saving_even_when_the_value_is_unchanged(model):
     model.set_row_problem("vocab.languages", "Two rows have the same language code: en - keep one row each.")
 
@@ -145,6 +155,7 @@ def test_reset_clears_a_row_problem(model):
     model.reset("hotkeys")
 
     assert model.error("hotkeys") is None
+    assert "hotkeys" not in model.problem_rows
 
 
 def test_an_unset_required_key_is_shown_but_does_not_block_other_changes(model):

@@ -163,6 +163,28 @@ def test_two_rows_for_one_command_block_saving(app):
     assert app.save_button.cget("state") == "normal"
 
 
+def test_repeated_rows_survive_another_section_and_a_search(app):
+    app.model.set_value("hotkeys", {"clipsave": "^!s"})
+    app.select("Hotkeys")
+    card = next(c for c in cards(app) if c.entry.key == "hotkeys")
+    card.add_hotkey_row("clipsave", "^!c")
+    card.hotkeys_changed()
+
+    app.select("Vocabulary")
+    app.select("Hotkeys")
+
+    card = next(c for c in cards(app) if c.entry.key == "hotkeys")
+    assert [(r[1].get(), r[2].get()) for r in card.hotkey_rows] == [("clipsave", "^!s"), ("clipsave", "^!c")]
+    assert "same command: clipsave" in app.model.error("hotkeys")
+    assert app.save_button.cget("state") == "disabled"
+
+    card.remove_hotkey_row(card.hotkey_rows[1])
+    app.select("Vocabulary")
+    app.select("Hotkeys")
+    card = next(c for c in cards(app) if c.entry.key == "hotkeys")
+    assert [(r[1].get(), r[2].get()) for r in card.hotkey_rows] == [("clipsave", "^!s")]
+
+
 @pytest.mark.parametrize(
     ("section", "key", "editor"),
     [("Vocabulary", "vocab.languages", "language"), ("Vocabulary", "vocab.levels", "level")],
