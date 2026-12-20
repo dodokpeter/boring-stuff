@@ -949,3 +949,12 @@ def test_valid_award_days(value):
 def test_an_invalid_award_day():
     with pytest.raises(ValueError):
         settings.check_weekday_or_off("someday")
+
+
+def test_the_draft_lists_the_keywords_it_was_scored_with(config):
+    config("leadsAT:\n  keywords: Java, DevOps & Cloud\n")
+
+    _code, drafts, _logs = daily(Ted([ted_notice("1-2026", "Java")]), national_of())
+
+    assert "<b>Keywords</b> (2): Java, DevOps &amp; Cloud" in drafts.made[0]["body"]
+    assert "<b>Keywords</b> (2)" in leads_at.render_empty(TODAY, 3)
