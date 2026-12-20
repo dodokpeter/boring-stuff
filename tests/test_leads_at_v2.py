@@ -130,7 +130,7 @@ class Web:
         self.pages = pages
         self.asked = []
 
-    def __call__(self, url, params=None, headers=None, timeout=None, stream=False):
+    def __call__(self, url, params=None, headers=None, timeout=None, stream=False, allow_redirects=True):
         self.asked.append(url)
         answer = self.pages.get(url)
         if answer is None:
@@ -253,6 +253,16 @@ def test_national_notices_of_the_lookback_are_collected_and_a_broken_source_is_s
     assert "https://ankoe.example/old" not in web.asked  # older than the lookback
 
 
+def test_a_change_of_the_cpv_codes_reads_cached_notices_again():
+    leads_at_national.collect(3, "72000000", today=TODAY, get=national_web(), log=lambda m: None)
+    web = national_web()
+
+    national = leads_at_national.collect(3, "72000000 45000000", today=TODAY, get=web, log=lambda m: None)
+
+    assert sorted(n["id"] for n in national.tenders) == ["n-1", "n-3"]
+    assert "https://ankoe.example/n3" in web.asked and "https://ankoe.example/n1" not in web.asked
+
+
 def test_a_notice_read_before_is_not_fetched_again():
     leads_at_national.collect(3, "72000000", today=TODAY, get=national_web(), log=lambda m: None)
     web = national_web()
@@ -364,6 +374,33 @@ def test_a_tender_on_ted_and_national_is_shown_once_from_ted():
         assert [r["Source"] for r in rows_of(drafts.made[0])] == ["TED"]
 
 
+def test_a_tender_drafted_from_ted_does_not_come_back_from_national_the_next_day():
+    on_ted = ted_notice("1-2026", "Something else", **{"procedure-identifier": "f-1"})
+    _code, first, _logs = daily(Ted([on_ted]), national_of(tender_xml()))
+
+    _code, second, _logs = daily(Ted([on_ted]), national_of(tender_xml()))
+
+    assert [r["Source"] for r in rows_of(first.made[0])] == ["TED"]
+    assert second.made == []  # nothing new (no empty draft by default)
+
+
+def test_a_later_national_notice_of_a_drafted_procedure_is_not_shown_again():
+    daily(Ted([]), national_of(tender_xml(notice_id="n-1", folder="f-9")))
+
+    _code, drafts, _logs = daily(Ted([]), national_of(tender_xml(notice_id="n-2", folder="f-9")))
+
+    assert drafts.made == []
+
+
+def test_notice_values_that_look_like_formulas_are_text_in_the_csv():
+    xml = tender_xml(notice_id="=1+1")
+
+    _code, drafts, _logs = daily(Ted([]), national_of(xml))
+
+    [row] = rows_of(drafts.made[0])
+    assert row["Publication number"].startswith("'=")
+
+
 def test_national_results_are_kept_for_the_award_report():
     daily(Ted([]), national_of(awards=[award_xml()]))
 
@@ -418,13 +455,50 @@ def claude_run(reply="ok", cost=0.4, code=0):
 
 def test_each_call_adds_its_cost_and_the_cap_stops_further_calls():
     run, calls = claude_run(cost=0.6)
-    ask = leads_at_ai.make_ask(1, TODAY, run=run)
+    ask = leads_at_ai.make_ask(1.3, TODAY, run=run)
 
     assert ask("one", "sonnet") == "ok"
     assert ask("two", "sonnet") == "ok"
     with pytest.raises(leads_at_ai.CapReached):
         ask("three", "sonnet")
     assert len(calls) == 2 and leads_at_ai.spent("2026-12") == pytest.approx(1.2)
+
+
+def test_no_call_that_could_pass_the_cap():
+    run, calls = claude_run(cost=0.6)
+    ask = leads_at_ai.make_ask(1, TODAY, run=run)
+
+    ask("one", "sonnet")
+    with pytest.raises(leads_at_ai.CapReached):
+        ask("two", "sonnet")  # 0.6 spent + 0.6 for the dearest call > 1
+    assert len(calls) == 1
+
+
+def test_a_call_that_times_out_or_reports_no_cost_counts_as_the_dearest():
+    ask = leads_at_ai.make_ask(10, TODAY, run=claude_run(cost=0.8)[0])
+    ask("one", "sonnet")
+
+    def slow(prompt, model, folder):
+        raise subprocess.TimeoutExpired("claude", 300)
+
+    with pytest.raises(leads_at_ai.translator.TranslationError):
+        leads_at_ai.make_ask(10, TODAY, run=slow)("two", "sonnet")
+
+    def garbage(prompt, model, folder):
+        return subprocess.CompletedProcess([], 1, stdout="not json", stderr="killed")
+
+    with pytest.raises(leads_at_ai.translator.TranslationError):
+        leads_at_ai.make_ask(10, TODAY, run=garbage)("three", "sonnet")
+    assert leads_at_ai.spent("2026-12") == pytest.approx(2.4)
+
+
+def test_without_a_reported_cost_a_call_counts_at_least_the_estimate():
+    def slow(prompt, model, folder):
+        raise subprocess.TimeoutExpired("claude", 300)
+
+    with pytest.raises(leads_at_ai.translator.TranslationError):
+        leads_at_ai.make_ask(10, TODAY, run=slow)("x", "sonnet")
+    assert leads_at_ai.spent("2026-12") == pytest.approx(leads_at_ai.ESTIMATE_USD)
     assert leads_at_ai.spent("2027-01") == 0
 
 
@@ -564,6 +638,13 @@ def test_a_page_with_a_sign_in_link_is_still_read():
         ("http://127.0.0.1/x", False),
         ("http://192.168.1.10/x", False),
         ("http://[::1]/x", False),
+        ("http://localhost./x", False),
+        ("http://LOCALHOST/x", False),
+        ("http://[::ffff:127.0.0.1]/x", False),
+        ("http://intranet.example/x", False),  # a name that resolves to the local network
+        ("http://rebind.example/x", False),  # one of its addresses is this PC
+        ("http://router/x", False),  # doesn't resolve
+        ("http://portal.example:99999/x", False),  # no valid port
         ("file:///C:/Windows/win.ini", False),
         ("ftp://portal.example/x", False),
     ],
@@ -579,6 +660,92 @@ def test_a_local_documents_address_is_not_fetched():
     leads_at_gonogo.assess([item], "sonnet", ask=lambda p, m: VERDICT, get=web, log=print)
 
     assert web.asked == [] and item.gonogo["documents"] == []
+
+
+def test_a_redirect_to_the_local_network_is_not_followed():
+    web = Web(
+        {
+            "https://portal.example/Detail/1": Answer(status=302, headers={"Location": "http://192.168.1.1/reboot"}),
+        }
+    )
+    item = tender(source="AT-national")
+
+    leads_at_gonogo.assess([item], "sonnet", ask=lambda p, m: VERDICT, get=web, log=print)
+
+    assert web.asked == ["https://portal.example/Detail/1"] and item.gonogo["documents"] == []
+
+
+def test_a_public_redirect_is_followed():
+    web = Web(
+        {
+            "https://portal.example/Detail/1": Answer(status=301, headers={"Location": "/files/spec.pdf"}),
+            "https://portal.example/files/spec.pdf": Answer(b"%PDF-1.4 spec"),
+        }
+    )
+    item = tender(source="AT-national")
+
+    leads_at_gonogo.assess([item], "sonnet", ask=lambda p, m: VERDICT, get=web, log=print)
+
+    assert item.gonogo["documents"] == ["documents.pdf"]
+
+
+def test_endless_redirects_stop():
+    web = Web({"https://portal.example/a": Answer(status=302, headers={"Location": "https://portal.example/a"})})
+
+    with pytest.raises(leads_at_national.NotPublic):
+        leads_at_national.public_get("https://portal.example/a", web)
+    assert len(web.asked) == leads_at_national.REDIRECTS + 1
+
+
+def test_a_national_notice_list_that_redirects_inside_is_skipped():
+    web = national_web()
+    web.pages["https://ankoe.example/kdq"] = Answer(status=302, headers={"Location": "http://127.0.0.1/kdq"})
+    logs = []
+
+    national = leads_at_national.collect(3, "72000000", today=TODAY, get=web, log=logs.append)
+
+    assert national.tenders == [] and "http://127.0.0.1/kdq" not in web.asked
+
+
+def test_a_crafted_page_is_read_quickly():
+    import time
+
+    page = "<script>" * 200_000 + "<input " * 200_000 + "href='x" * 100_000
+    started = time.monotonic()
+
+    text = leads_at_gonogo.page_text(page)
+    leads_at_gonogo.LOGIN.search(page)
+    leads_at_gonogo.PDF_LINK.findall(page)
+
+    assert time.monotonic() - started < 5 and text == ""
+
+
+def test_the_page_text_leaves_out_scripts_and_styles():
+    page = "<html><style>p{}</style><script>var x='</p>';</script><p>Leistung &amp; ARIS</p></html>"
+
+    assert leads_at_gonogo.page_text(page) == "Leistung & ARIS"
+
+
+@pytest.mark.parametrize("number", ["..", ".", "a/../../b", "CON", "x" * 300])
+def test_a_documents_folder_stays_inside_and_apart(number):
+    root = leads_at_gonogo.config_directory() / leads_at_gonogo.DOCS_NAME
+    folder = leads_at_gonogo.docs_folder(tender(number))
+
+    assert folder.parent == root and folder.name not in (".", "..")
+    assert folder != leads_at_gonogo.docs_folder(tender(number + "_"))
+
+
+def test_a_verdict_that_cannot_be_saved_is_still_shown(monkeypatch):
+    item, logs = tender(), []
+
+    def no_disk(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(leads_at_gonogo.Path, "write_bytes", no_disk)
+
+    leads_at_gonogo.assess([item], "sonnet", ask=lambda p, m: VERDICT, get=documents_web(), log=logs.append)
+
+    assert item.gonogo["verdict"] == "Go" and any("could not be saved" in line for line in logs)
 
 
 def test_an_unknown_verdict_is_maybe():
@@ -653,6 +820,48 @@ def test_placeholder_winners_are_left_out():
         ted_awards(award_notice("1", ["Los 1 Rahmenvereinbarungspartner 1", "Los 1 Rahmenvereinbarungspartner 2"]))
         == []
     )
+
+
+def award(source, notice, procedure="", title="ARIS", buyer="Wiener Netze", value="100000"):
+    return leads_at_awards.Award(
+        date="2026-11-19",
+        winner="Evolit Consulting GmbH",
+        value=value,
+        currency="EUR",
+        buyer=buyer,
+        title=title,
+        source=source,
+        notice=notice,
+        procedure=procedure,
+    )
+
+
+@pytest.mark.parametrize(
+    "national",
+    [
+        award("AT-national", "n-1", procedure="f-1", title="Other title"),  # same procedure
+        award("AT-national", "n-1"),  # no procedure, same title and buyer
+    ],
+)
+def test_a_contract_on_ted_and_national_counts_once(national):
+    rows = leads_at_awards.top_winners([national, award("TED", "1-2026", procedure="f-1")], TODAY)
+
+    [(name, wins, value, _buyers, _last, sources)] = rows
+    assert (wins, value, sources) == (1, 100000.0, ["TED"])
+
+
+def test_different_contracts_of_a_winner_all_count():
+    rows = leads_at_awards.top_winners(
+        [award("TED", "1-2026", procedure="f-1"), award("AT-national", "n-2", procedure="f-2", title="Other")], TODAY
+    )
+
+    assert rows[0][1] == 2 and rows[0][2] == 200000.0
+
+
+def test_award_values_that_look_like_formulas_are_text_in_the_csv():
+    text = leads_at_awards.render_all_csv([award("AT-national", "n-1", value="=1+1")], leads_at.cell)
+
+    assert "'=1+1" in text
 
 
 def test_top_winners_count_wins_and_value_per_company():

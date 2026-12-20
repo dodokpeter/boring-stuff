@@ -28,7 +28,9 @@
 # draft (subject "Summary leads for AT YYYY-MM-DD") lists them by score,
 # then deadline, and is saved to Outlook's Drafts folder - never sent - with
 # the configured recipients filled in. A tender that was in a draft is
-# remembered in ~/.boring-stuff/leadsAT-seen.json and never shown again.
+# remembered in ~/.boring-stuff/leadsAT-seen.json and never shown again -
+# with its eForms procedure, so a later notice of the same procedure (from
+# TED or a national source) isn't shown either.
 # When a page of results can't be fetched (after retries), nothing is
 # drafted and nothing remembered: a half digest is never made.
 #
@@ -448,6 +450,14 @@ def read_seen():
     return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
 
 
+PROCEDURE = "procedure:"  # a seen key for an eForms procedure id, not a notice number
+
+
+def seen_keys(tender):
+    """The keys leadsAT-seen.json keeps for a drafted tender."""
+    return [tender.number] + ([PROCEDURE + tender.procedure_id] if tender.procedure_id else [])
+
+
 def remember(numbers, today):
     """Add `numbers` as drafted today; entries older than a year go."""
     seen = read_seen()
@@ -552,7 +562,7 @@ def render_csv(tenders):
                 t.score,
                 "yes" if t.vienna else "",
                 t.source,
-                t.deadline,
+                cell(t.deadline),
                 cell(t.title),
                 cell(t.summary),
                 cell(", ".join(t.roles)),
@@ -560,14 +570,14 @@ def render_csv(tenders):
                 (t.gonogo or {}).get("verdict", ""),
                 cell((t.gonogo or {}).get("reason", "")),
                 cell(t.buyer),
-                t.value,
+                cell(t.value),
                 cell(t.currency),
                 cell(t.procedure),
-                " ".join(t.cpv),
+                cell(" ".join(t.cpv)),
                 cell(" ".join(t.places)),
-                t.published,
-                t.number,
-                t.link,
+                cell(t.published),
+                cell(t.number),
+                cell(t.link),
             ]
         )
     return "\ufeff" + out.getvalue()
@@ -636,12 +646,13 @@ def run(
     wanted = sources()
     seen = read_seen()
     words = keywords()
-    tenders, numbers = [], set()
+    tenders, numbers, ted = [], set(), []
 
     def add(tender):
-        if not tender.number or tender.number in numbers or (tender.number in seen and not dry_run):
+        keys = seen_keys(tender)
+        if not tender.number or numbers.intersection(keys) or (not dry_run and any(key in seen for key in keys)):
             return
-        numbers.add(tender.number)
+        numbers.update(keys)
         tenders.append(score(tender, words))
 
     if "ted" in wanted:
@@ -650,13 +661,16 @@ def run(
         except SearchError as error:
             log(f"ERROR: {error} - no draft was made.")
             return 1
-        for notice in notices:
-            add(to_tender(notice))
+        ted = [to_tender(notice) for notice in notices]
+        for tender in ted:
+            add(tender)
         log(f"TED: {len(notices)} {'notice' if len(notices) == 1 else 'notices'} found, {len(tenders)} new.")
     if "national" in wanted:
         national = national_notices(lookback, today, collect, get, log)
         if national is not None:
-            fresh = not_on_ted([national_tender(n) for n in national.tenders], tenders)
+            # against every TED notice found, not only the new ones: one drafted
+            # earlier from TED must not come back from its national copy
+            fresh = not_on_ted([national_tender(n) for n in national.tenders], ted)
             before = len(tenders)
             for tender in fresh:
                 add(tender)
@@ -713,7 +727,7 @@ def run(
     count = f"{len(tenders)} {'tender' if len(tenders) == 1 else 'tenders'}"
     log(f"Draft '{subject(today)}' saved in Outlook's Drafts folder ({count}).")
     try:
-        remember([t.number for t in tenders], today)
+        remember([key for t in tenders for key in seen_keys(t)], today)
     except OSError as error:
         log(
             f"ERROR: the draft was saved, but its tenders could not be remembered ({error}) - "
@@ -888,7 +902,8 @@ def status():
     print(f"Query:      {build_query(lookback_days())}")
     print(f"Keywords:   {', '.join(keywords()) or '(none - every score is 0)'}")
     print(f"Recipients: {recipients() or '(none - fill them in on the draft)'}")
-    print(f"Remembered: {len(read_seen())} tenders already drafted ({seen_path()})")
+    drafted = sum(1 for key in read_seen() if not key.startswith(PROCEDURE))
+    print(f"Remembered: {drafted} tenders already drafted ({seen_path()})")
     threshold = gonogo_score()
     print(f"Go/no-go:   {f'score {threshold} or more' if threshold else 'off'}")
     from cases.webs import leads_at_ai, leads_at_gonogo

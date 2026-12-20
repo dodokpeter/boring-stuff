@@ -883,15 +883,20 @@ repository - `~/.boring-stuff/leadsAT-skills.yml`, or `leadsAT.skillsFile`
     no-go: [hardware delivery, on-site 100% outside Vienna]
 
 Without one every verdict is Maybe. The downloaded documents and the
-result are kept in `~/.boring-stuff/leadsAT-docs/<notice>/`, and a tender
-rated once is not sent to Claude again.
+result are kept in `~/.boring-stuff/leadsAT-docs/<source>-<notice>-<hash>/`,
+and a tender rated once is not sent to Claude again. An address from a
+notice is fetched only when its host resolves to public addresses, and
+every redirect is checked before it is followed: nothing is fetched from
+this PC or the local network.
 
 **AI cost cap.** Every Claude call (summaries and go/no-go) runs with
 `--output-format json`, whose `total_cost_usd` is added up per month in
 `~/.boring-stuff/leadsAT-ai-cost.json`. Once the month reaches
-`leadsAT.aiMonthlyCapUsd` (default 10 USD) no more calls are made: the
-Summary falls back to TED's description and the go/no-go waits for next
-month. On a Claude subscription the figure is the CLI's estimate, not a
+`leadsAT.aiMonthlyCapUsd` (default 10 USD) - or when the next call could
+take it past the cap (the dearest call so far is the guess) - no more calls
+are made: the Summary falls back to TED's description and the go/no-go
+waits for next month. A call that times out or reports no cost counts as
+the dearest call so far (at least 0.25 USD). On a Claude subscription the figure is the CLI's estimate, not a
 bill.
 
 **Award report.** Once a week - the first daily run on or after
