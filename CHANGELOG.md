@@ -92,7 +92,8 @@ not backfilled here.
   repo; and a monthly AI cost cap. New settings `leadsAT.sources`,
   `leadsAT.goNoGoScore`, `leadsAT.skillsFile`, `leadsAT.aiMonthlyCapUsd`,
   `leadsAT.awardsDay`; new option `--awards`. `--no-summary` now turns
-  every Claude call off.
+  every Claude call off. The daily draft lists the keywords it was scored
+  with.
 - `leadsAT` (issue #163): new public IT tenders in Austria (focus: Vienna)
   from TED's Search API, as an Outlook draft "Summary leads for AT
   YYYY-MM-DD" with a CSV attached - never sent. Scored by keywords, sorted

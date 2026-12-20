@@ -508,11 +508,20 @@ def render_html(tenders, today, lookback):
         f"<p>{count} new {'tender' if count == 1 else 'tenders'} from the last {lookback} "
         f"{'day' if lookback == 1 else 'days'} (TED and Austrian national notices), by score (keywords in "
         "the title), then deadline. The full list is in the attached CSV.</p>"
-        "<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse'>"
+        + keywords_html()
+        + "<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse'>"
         "<tr><th>Score</th><th>Tender</th><th>Summary</th><th>Buyer</th><th>Deadline</th><th>Value</th></tr>"
         + "".join(rows)
         + "</table></body></html>"
     )
+
+
+def keywords_html():
+    """The keywords the score counted (leadsAT.keywords), so the draft shows
+    what it was searched with."""
+    words = keywords()
+    shown = html.escape(", ".join(words)) if words else "(none - every score is 0)"
+    return f"<p><b>Keywords</b> ({len(words)}): {shown}</p>"
 
 
 def summary_html(tender):
@@ -537,7 +546,8 @@ def render_empty(today, lookback):
     return (
         "<html><body style='font-family:Segoe UI, Arial, sans-serif; font-size:10pt'>"
         f"<p>No new tenders in the last {lookback} {'day' if lookback == 1 else 'days'}.</p>"
-        "</body></html>"
+        + keywords_html()
+        + "</body></html>"
     )
 
 
