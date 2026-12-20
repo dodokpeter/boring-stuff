@@ -282,7 +282,7 @@ def test_a_run_drafts_the_new_tenders_with_the_csv(config):
     assert draft["subject"] == "Summary leads for AT 2026-12-19"
     assert draft["to"] == "a@example.com; b@example.com"
     assert draft["name"] == "leads-AT-2026-12-19.csv"
-    body = draft["body"]
+    body = draft["body"].split("<table", 1)[1]  # the tenders, not the keyword list
     assert body.index("Java &amp; Azure &lt;Cloud&gt;") < body.index("Wartung")  # score 3 before score 1
     assert "https://ted.europa.eu/en/notice/-/detail/2-2026" in body
     assert "1 916 400 EUR" in body and "2027-01-11" in body and "Stadt Wien" in body
