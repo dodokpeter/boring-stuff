@@ -37,6 +37,13 @@
 # The daily run is a Windows scheduled task (boring-setup leadsAT); it
 # writes to ~/.boring-stuff/leadsAT.log. No password or key is stored:
 # TED needs none, and Outlook uses the account already signed in.
+#
+# leadsSK (issue #168, leads_sk.py) is this same code for Slovakia: a
+# Country names what differs - TED's country code, the capital marked in
+# the draft (Bratislava), the second text language, the subject, the file
+# names and the settings (leadsSK.*). It has its own draft, state, log and
+# daily task, but no national notices or award report; the Claude model,
+# go/no-go, skills matrix and the monthly AI cost cap are leadsAT's, shared.
 
 import argparse
 import csv
@@ -129,6 +136,34 @@ CSV_COLUMNS = [
 ]
 
 
+@dataclass(frozen=True)
+class Country:
+    """What differs between the leads commands (leadsAT, leadsSK)."""
+
+    code: str  # "AT": in the command, subject and file names
+    adjective: str  # "Austrian"
+    ted: str  # TED's buyer-country code: "AUT"
+    capital: str  # "Vienna": marked in the draft
+    capital_nuts: tuple  # ("AT13", "AT130"): its NUTS region and sub-region
+    language: str  # TED's text language after English: "deu"
+    national: bool = False  # national notices (data.gv.at) and the weekly award report
+
+    @property
+    def command(self):
+        return f"leads{self.code}"
+
+    def setting(self, name):
+        return saved_value(f"{self.command}.{name}")
+
+    def path(self, suffix):
+        """~/.boring-stuff/leadsAT<suffix>, e.g. "-seen.json"."""
+        return config_directory() / f"{self.command}{suffix}"
+
+
+AT = Country("AT", "Austrian", "AUT", "Vienna", VIENNA_NUTS, "deu", national=True)
+SK = Country("SK", "Slovak", "SVK", "Bratislava", ("SK01", "SK010"), "slk")
+
+
 class SearchError(Exception):
     """TED couldn't be searched - the message says why."""
 
@@ -157,43 +192,51 @@ class Tender:
     procedure_id: str = ""  # eForms procedure (folder) id - the same in TED and national
     notice_id: str = ""  # eForms notice id
     gonogo: dict = None  # leads_at_gonogo's template, verdict and reason
+    capital_nuts: tuple = VIENNA_NUTS  # the country's capital region (Country.capital_nuts)
 
     @property
     def link(self):
         return self.url or NOTICE_URL.format(number=self.number)
 
     @property
-    def vienna(self):
-        return any(place.startswith(VIENNA_NUTS[0]) for place in self.places)
+    def in_capital(self):
+        return any(place.startswith(self.capital_nuts[0]) for place in self.places)
+
+    @property
+    def vienna(self):  # leadsAT's name for it
+        return self.in_capital
 
 
 # --- settings -------------------------------------------------------------------
 
 
-def cpv_codes():
-    return " ".join(re.split(r"[\s,;]+", str(saved_value("leadsAT.cpv")).strip()))
+def cpv_codes(country=AT):
+    return " ".join(re.split(r"[\s,;]+", str(country.setting("cpv")).strip()))
 
 
-def keywords():
-    return [word.strip() for word in str(saved_value("leadsAT.keywords") or "").split(",") if word.strip()]
+def keywords(country=AT):
+    return [word.strip() for word in str(country.setting("keywords") or "").split(",") if word.strip()]
 
 
-def recipients():
+def recipients(country=AT):
     return "; ".join(
-        part.strip() for part in re.split(r"[;,]", str(saved_value("leadsAT.recipients") or "")) if part.strip()
+        part.strip() for part in re.split(r"[;,]", str(country.setting("recipients") or "")) if part.strip()
     )
 
 
-def lookback_days():
-    return saved_value("leadsAT.lookbackDays")
+def lookback_days(country=AT):
+    return country.setting("lookbackDays")
 
 
-def empty_draft():
-    return str(saved_value("leadsAT.emptyDraft")).strip().lower() == "on"
+def empty_draft(country=AT):
+    return str(country.setting("emptyDraft")).strip().lower() == "on"
 
 
-def sources():
-    """{"ted", "national"}, as leadsAT.sources names them."""
+def sources(country=AT):
+    """{"ted", "national"}, as leadsAT.sources names them; TED only for a
+    country without national notices."""
+    if not country.national:
+        return {"ted"}
     return {word for word in re.split(r"[\s,;]+", str(saved_value("leadsAT.sources") or "").lower()) if word}
 
 
@@ -205,17 +248,17 @@ def ai_cap():
     return saved_value("leadsAT.aiMonthlyCapUsd")
 
 
-def build_query(lookback, query=None, cpv=None):
+def build_query(lookback, query=None, cpv=None, country=AT):
     """The expert query sent to TED: leadsAT.query (with {cpv} filled in) OR
-    the same CPV codes performed in Vienna, published in the last `lookback`
-    days."""
-    cpv = cpv if cpv is not None else cpv_codes()
-    query = (query if query is not None else saved_value("leadsAT.query")).replace("{cpv}", cpv)
-    vienna = (
-        f"place-of-performance IN ({' '.join(VIENNA_NUTS)}) AND classification-cpv IN ({cpv})"
+    the same CPV codes performed in the capital (Vienna), published in the
+    last `lookback` days."""
+    cpv = cpv if cpv is not None else cpv_codes(country)
+    query = (query if query is not None else country.setting("query")).replace("{cpv}", cpv)
+    capital = (
+        f"place-of-performance IN ({' '.join(country.capital_nuts)}) AND classification-cpv IN ({cpv})"
         " AND form-type IN (competition)"
     )
-    return f"(({query}) OR ({vienna})) AND publication-date>=today(-{lookback})"
+    return f"(({query}) OR ({capital})) AND publication-date>=today(-{lookback})"
 
 
 # --- TED --------------------------------------------------------------------------
@@ -340,7 +383,7 @@ def short_title(title):
     return rest or title
 
 
-def to_tender(notice):
+def to_tender(notice, country=AT):
     deadlines = sorted(
         day(d)
         for d in as_list(notice.get("deadline-receipt-tender-date-lot"))
@@ -350,8 +393,8 @@ def to_tender(notice):
     procedure = str(notice.get("procedure-type") or "")
     return Tender(
         number=str(notice.get("publication-number") or ""),
-        title=short_title(in_language(notice.get("notice-title"), "eng", "deu")),
-        buyer=in_language(notice.get("buyer-name"), "eng", "deu"),
+        title=short_title(in_language(notice.get("notice-title"), "eng", country.language)),
+        buyer=in_language(notice.get("buyer-name"), "eng", country.language),
         cpv=as_list(notice.get("classification-cpv")),
         places=as_list(notice.get("place-of-performance")),
         value=value,
@@ -359,10 +402,11 @@ def to_tender(notice):
         deadline=deadlines[0] if deadlines else "",
         procedure=PROCEDURES.get(procedure, procedure),
         published=day(notice.get("publication-date") or ""),
-        description=description(notice),
+        description=description(notice, country.language),
         documents_url=next(iter(as_list(notice.get("document-url-lot"))), ""),
         procedure_id=str(notice.get("procedure-identifier") or ""),
         notice_id=str(notice.get("notice-identifier") or ""),
+        capital_nuts=country.capital_nuts,
     )
 
 
@@ -401,19 +445,19 @@ def not_on_ted(national, ted):
     return [t for t in national if not ({t.procedure_id, t.notice_id} & ids) and same_tender_key(t) not in keys]
 
 
-def description(notice):
+def description(notice, language="deu"):
     """The procedure's description, then each lot's that says more."""
-    parts = [in_language(notice.get("description-proc"), "eng", "deu")]
-    for lot in as_list(lot_texts(notice.get("description-lot"))):
+    parts = [in_language(notice.get("description-proc"), "eng", language)]
+    for lot in as_list(lot_texts(notice.get("description-lot"), language)):
         if lot and not any(lot in part for part in parts):
             parts.append(lot)
     return " ".join(part for part in parts if part)
 
 
-def lot_texts(value):
-    """The lot descriptions in one language (English, else German, else any)."""
+def lot_texts(value, second="deu"):
+    """The lot descriptions in one language (English, else `second`, else any)."""
     if isinstance(value, dict):
-        for language in ("eng", "deu", *value):
+        for language in ("eng", second, *value):
             if value.get(language):
                 return value[language]
         return []
@@ -437,14 +481,14 @@ def ordered(tenders):
 # --- what was already drafted -----------------------------------------------------
 
 
-def seen_path():
-    return config_directory() / SEEN_NAME
+def seen_path(country=AT):
+    return country.path("-seen.json")
 
 
-def read_seen():
+def read_seen(country=AT):
     """{publication number: the day it was first drafted}."""
     try:
-        data = json.loads(seen_path().read_text(encoding="utf-8"))
+        data = json.loads(seen_path(country).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
@@ -458,14 +502,14 @@ def seen_keys(tender):
     return [tender.number] + ([PROCEDURE + tender.procedure_id] if tender.procedure_id else [])
 
 
-def remember(numbers, today):
+def remember(numbers, today, country=AT):
     """Add `numbers` as drafted today; entries older than a year go."""
-    seen = read_seen()
+    seen = read_seen(country)
     for number in numbers:
         seen.setdefault(number, today.isoformat())
     oldest = (today - timedelta(days=SEEN_DAYS)).isoformat()
     seen = {number: when for number, when in seen.items() if when >= oldest}
-    path = seen_path()
+    path = seen_path(country)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_atomically(path, json.dumps(seen, indent=1, sort_keys=True) + "\n")
 
@@ -473,8 +517,8 @@ def remember(numbers, today):
 # --- the digest -------------------------------------------------------------------
 
 
-def subject(today):
-    return f"Summary leads for AT {today.isoformat()}"
+def subject(today, country=AT):
+    return f"Summary leads for {country.code} {today.isoformat()}"
 
 
 def money(tender):
@@ -485,10 +529,12 @@ def money(tender):
     return f"{shown.replace(',', ' ')} {tender.currency}".strip()
 
 
-def render_html(tenders, today, lookback):
+def render_html(tenders, today, lookback, country=AT):
     rows = []
     for tender in tenders:
-        flags = (" <b>(Vienna)</b>" if tender.vienna else "") + f" <small>[{html.escape(tender.source)}]</small>"
+        flags = (
+            f" <b>({country.capital})</b>" if tender.in_capital else ""
+        ) + f" <small>[{html.escape(tender.source)}]</small>"
         matched = f"<br><small>{html.escape(', '.join(tender.matched))}</small>" if tender.matched else ""
         rows.append(
             "<tr>"
@@ -504,11 +550,11 @@ def render_html(tenders, today, lookback):
     count = len(tenders)
     return (
         "<html><body style='font-family:Segoe UI, Arial, sans-serif; font-size:10pt'>"
-        f"<h2>{html.escape(subject(today))}</h2>"
+        f"<h2>{html.escape(subject(today, country))}</h2>"
         f"<p>{count} new {'tender' if count == 1 else 'tenders'} from the last {lookback} "
-        f"{'day' if lookback == 1 else 'days'} (TED and Austrian national notices), by score (keywords in "
+        f"{'day' if lookback == 1 else 'days'} ({origin(country)}), by score (keywords in "
         "the title), then deadline. The full list is in the attached CSV.</p>"
-        + keywords_html()
+        + keywords_html(country)
         + "<table border='1' cellspacing='0' cellpadding='4' style='border-collapse:collapse'>"
         "<tr><th>Score</th><th>Tender</th><th>Summary</th><th>Buyer</th><th>Deadline</th><th>Value</th></tr>"
         + "".join(rows)
@@ -516,10 +562,14 @@ def render_html(tenders, today, lookback):
     )
 
 
-def keywords_html():
+def origin(country):
+    return f"TED and {country.adjective} national notices" if "national" in sources(country) else "TED"
+
+
+def keywords_html(country=AT):
     """The keywords the score counted (leadsAT.keywords), so the draft shows
     what it was searched with."""
-    words = keywords()
+    words = keywords(country)
     shown = html.escape(", ".join(words)) if words else "(none - every score is 0)"
     return f"<p><b>Keywords</b> ({len(words)}): {shown}</p>"
 
@@ -542,11 +592,11 @@ def summary_html(tender):
     return "<br>".join(lines) or "-"
 
 
-def render_empty(today, lookback):
+def render_empty(today, lookback, country=AT):
     return (
         "<html><body style='font-family:Segoe UI, Arial, sans-serif; font-size:10pt'>"
         f"<p>No new tenders in the last {lookback} {'day' if lookback == 1 else 'days'}.</p>"
-        + keywords_html()
+        + keywords_html(country)
         + "</body></html>"
     )
 
@@ -561,16 +611,21 @@ def cell(text):
     return "'" + text if text.startswith(FORMULA_START) else text
 
 
-def render_csv(tenders):
+def csv_columns(country=AT):
+    """CSV_COLUMNS with the country's capital in place of Vienna."""
+    return [country.capital if column == "Vienna" else column for column in CSV_COLUMNS]
+
+
+def render_csv(tenders, country=AT):
     """The tenders as CSV for Excel: ';' between columns, UTF-8 with BOM."""
     out = io.StringIO()
     writer = csv.writer(out, delimiter=";", lineterminator="\r\n")
-    writer.writerow(CSV_COLUMNS)
+    writer.writerow(csv_columns(country))
     for t in tenders:
         writer.writerow(
             [
                 t.score,
-                "yes" if t.vienna else "",
+                "yes" if t.in_capital else "",
                 t.source,
                 cell(t.deadline),
                 cell(t.title),
@@ -593,12 +648,12 @@ def render_csv(tenders):
     return "\ufeff" + out.getvalue()
 
 
-def render_text(tenders):
+def render_text(tenders, country=AT):
     """The digest for the console (--dry-run)."""
     lines = []
     for t in tenders:
-        vienna = " [Vienna]" if t.vienna else ""
-        lines.append(f"{t.score:>2}  {t.deadline or '-':<10}  {t.title}{vienna} [{t.source}]")
+        capital = f" [{country.capital}]" if t.in_capital else ""
+        lines.append(f"{t.score:>2}  {t.deadline or '-':<10}  {t.title}{capital} [{t.source}]")
         if t.summary:
             lines.append(f"    {t.summary}")
         if t.gonogo:
@@ -648,14 +703,15 @@ def run(
     collect=None,
     get=requests.get,
     log=print,
+    country=AT,
 ):
     """Search, summarise, then draft the new tenders. Returns the exit code."""
     today = today or date.today()
-    lookback = lookback or lookback_days()
+    lookback = lookback or lookback_days(country)
     draft = draft or draft_with_outlook
-    wanted = sources()
-    seen = read_seen()
-    words = keywords()
+    wanted = sources(country)
+    seen = read_seen(country)
+    words = keywords(country)
     tenders, numbers, ted = [], set(), []
 
     def add(tender):
@@ -667,11 +723,11 @@ def run(
 
     if "ted" in wanted:
         try:
-            notices = search(build_query(lookback), post=post, sleep=sleep, log=log)
+            notices = search(build_query(lookback, country=country), post=post, sleep=sleep, log=log)
         except SearchError as error:
             log(f"ERROR: {error} - no draft was made.")
             return 1
-        ted = [to_tender(notice) for notice in notices]
+        ted = [to_tender(notice, country) for notice in notices]
         for tender in ted:
             add(tender)
         log(f"TED: {len(notices)} {'notice' if len(notices) == 1 else 'notices'} found, {len(tenders)} new.")
@@ -716,28 +772,30 @@ def run(
 
     if dry_run:
         if tenders:
-            log(render_text(tenders))
+            log(render_text(tenders, country))
         log("Dry run: no draft made, nothing remembered.")
         return 0
-    if not tenders and not empty_draft():
+    if not tenders and not empty_draft(country):
         log("No new tenders - no draft (leadsAT.emptyDraft: off).")
         return 0
     # A leftover temporary CSV (a scanner holding it) must not count as a failed draft.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         try:
             if tenders:
-                path = Path(folder) / f"leads-AT-{today.isoformat()}.csv"
-                path.write_text(render_csv(tenders), encoding="utf-8", newline="")
-                draft(recipients(), subject(today), render_html(tenders, today, lookback), path)
+                path = Path(folder) / f"leads-{country.code}-{today.isoformat()}.csv"
+                path.write_text(render_csv(tenders, country), encoding="utf-8", newline="")
+                draft(
+                    recipients(country), subject(today, country), render_html(tenders, today, lookback, country), path
+                )
             else:
-                draft(recipients(), subject(today), render_empty(today, lookback), None)
+                draft(recipients(country), subject(today, country), render_empty(today, lookback, country), None)
         except Exception as error:  # noqa: BLE001 - Outlook missing, closed, ...
             log(f"ERROR: the draft could not be made in Outlook: {error}")
             return 1
     count = f"{len(tenders)} {'tender' if len(tenders) == 1 else 'tenders'}"
-    log(f"Draft '{subject(today)}' saved in Outlook's Drafts folder ({count}).")
+    log(f"Draft '{subject(today, country)}' saved in Outlook's Drafts folder ({count}).")
     try:
-        remember([key for t in tenders for key in seen_keys(t)], today)
+        remember([key for t in tenders for key in seen_keys(t)], today, country)
     except OSError as error:
         log(
             f"ERROR: the draft was saved, but its tenders could not be remembered ({error}) - "
@@ -819,48 +877,48 @@ def run_awards(today=None, dry_run=False, post=requests.post, sleep=time.sleep, 
 # --- the daily task's run ---------------------------------------------------------
 
 
-def log_to_file(message):
+def log_to_file(message, country=AT):
     """The scheduled run has no console: its messages go to a log file."""
-    path = config_directory() / LOG_NAME
+    path = country.path(".log")
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as file:
         file.write(f"{datetime.now():%Y-%m-%d %H:%M:%S} {message}\n")
 
 
-def last_run_path():
-    return config_directory() / LAST_RUN_NAME
+def last_run_path(country=AT):
+    return country.path("-last-run.txt")
 
 
-def last_run():
+def last_run(country=AT):
     try:
-        return date.fromisoformat(last_run_path().read_text(encoding="utf-8").strip())
+        return date.fromisoformat(last_run_path(country).read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return None
 
 
-def due(now):
+def due(now, country=AT):
     """Not before leadsAT.time, and once a day."""
     try:
-        start = day_time.fromisoformat(saved_value("leadsAT.time"))
+        start = day_time.fromisoformat(country.setting("time"))
     except (TypeError, ValueError):
         start = day_time(0)
-    return now.time() >= start and last_run() != now.date()
+    return now.time() >= start and last_run(country) != now.date()
 
 
-def scheduled_run(now=None, log=None, awards=None, **kwargs):
+def scheduled_run(now=None, log=None, awards=None, country=AT, **kwargs):
     """What the task runs (also on logon and unlock): one run a day, and
     the award report once a week. Returns the exit code; a run that made no
     draft is tried again next time - one that made it is not, even if
     remembering failed."""
     now = now or datetime.now()
-    log = log or log_to_file
+    log = log or (lambda message: log_to_file(message, country))
     code = 0
-    if due(now):
-        record_usage(COMMAND)
-        code = run(today=now.date(), log=log, **kwargs)
+    if due(now, country):
+        record_usage(country.command)
+        code = run(today=now.date(), log=log, country=country, **kwargs)
         if code in (0, DRAFTED_NOT_REMEMBERED):
-            write_marker(last_run_path(), now.date())
-    if awards_due(now):
+            write_marker(last_run_path(country), now.date())
+    if country.national and awards_due(now):
         report = (awards or run_awards)(today=now.date(), log=log)
         if report == 0:
             write_marker(awards_last_run_path(), now.date())
@@ -896,10 +954,10 @@ def awards_due(now):
     return last.isocalendar()[:2] != now.date().isocalendar()[:2]
 
 
-def logged_scheduled_run(run_it=None, log=None):
+def logged_scheduled_run(run_it=None, log=None, country=AT):
     """scheduled_run(), with any error written to the log (pythonw has no console)."""
-    run_it = run_it or scheduled_run
-    log = log or log_to_file
+    run_it = run_it or (lambda: scheduled_run(country=country))
+    log = log or (lambda message: log_to_file(message, country))
     try:
         return run_it()
     except Exception:  # noqa: BLE001 - the log is the only place it can go
@@ -907,13 +965,13 @@ def logged_scheduled_run(run_it=None, log=None):
         return 1
 
 
-def status():
-    print(f"Sources:    {', '.join(sorted(sources())) or '(none)'}")
-    print(f"Query:      {build_query(lookback_days())}")
-    print(f"Keywords:   {', '.join(keywords()) or '(none - every score is 0)'}")
-    print(f"Recipients: {recipients() or '(none - fill them in on the draft)'}")
-    drafted = sum(1 for key in read_seen() if not key.startswith(PROCEDURE))
-    print(f"Remembered: {drafted} tenders already drafted ({seen_path()})")
+def status(country=AT):
+    print(f"Sources:    {', '.join(sorted(sources(country))) or '(none)'}")
+    print(f"Query:      {build_query(lookback_days(country), country=country)}")
+    print(f"Keywords:   {', '.join(keywords(country)) or '(none - every score is 0)'}")
+    print(f"Recipients: {recipients(country) or '(none - fill them in on the draft)'}")
+    drafted = sum(1 for key in read_seen(country) if not key.startswith(PROCEDURE))
+    print(f"Remembered: {drafted} tenders already drafted ({seen_path(country)})")
     threshold = gonogo_score()
     print(f"Go/no-go:   {f'score {threshold} or more' if threshold else 'off'}")
     from cases.webs import leads_at_ai, leads_at_gonogo
@@ -921,21 +979,32 @@ def status():
     month = date.today().isoformat()[:7]
     print(f"Skills:     {leads_at_gonogo.skills_path()}{'' if leads_at_gonogo.read_skills() else ' (missing)'}")
     print(f"AI cost:    {leads_at_ai.spent(month):.2f} of {ai_cap()} USD this month")
-    print(f"Awards:     {saved_value('leadsAT.awardsDay')} ({len(leads_at_awards.read_store())} national results kept)")
+    if country.national:
+        kept = len(leads_at_awards.read_store())
+        print(f"Awards:     {saved_value('leadsAT.awardsDay')} ({kept} national results kept)")
     if sys.platform == "win32":
         from cases.webs import leads_at_schedule
 
-        print(leads_at_schedule.describe())
+        print(leads_at_schedule.describe(country))
 
 
 def main(argv=None):
+    command(argv, AT, check=lambda: ensure_allowed("leadsAT"))
+
+
+def command(argv, country, check):
+    """The leadsAT / leadsSK command line; `check` is the command's own
+    ensure_allowed (not called for the daily task's --run)."""
+    what = "TED and data.gv.at" if country.national else "TED"
     parser = argparse.ArgumentParser(
-        description="New Austrian IT tenders from TED and data.gv.at, as an Outlook draft with a CSV attached"
+        prog=country.command,
+        description=f"New {country.adjective} IT tenders from {what}, as an Outlook draft with a CSV attached",
     )
     parser.add_argument("--lookback", type=int, metavar="DAYS", help="search the last DAYS days")
     group = parser.add_mutually_exclusive_group()
     parser.add_argument("--no-summary", action="store_true", help="no Claude calls - no summaries, no go/no-go")
-    parser.add_argument("--awards", action="store_true", help="the weekly award report instead of the tenders")
+    if country.national:
+        parser.add_argument("--awards", action="store_true", help="the weekly award report instead of the tenders")
     group.add_argument("--dry-run", action="store_true", help="print the digest; no draft, nothing remembered")
     group.add_argument("--status", action="store_true", help="show the settings and the daily task")
     group.add_argument("--run", action="store_true", help=argparse.SUPPRESS)  # what the daily task runs
@@ -944,21 +1013,21 @@ def main(argv=None):
         parser.error("--lookback must be 1 or more")
 
     if args.run:  # no console here - nothing may prompt or print
-        if not is_allowed(COMMAND):
+        if not is_allowed(country.command):
             sys.exit(1)
-        sys.exit(logged_scheduled_run())
+        sys.exit(logged_scheduled_run(country=country))
 
-    ensure_allowed("leadsAT")
-    record_usage(COMMAND)
+    check()
+    record_usage(country.command)
     if args.status:
-        status()
+        status(country)
         return
     if not args.dry_run and sys.platform != "win32":
-        print("leadsAT makes the draft in Outlook, which needs Windows - use --dry-run elsewhere.")
+        print(f"{country.command} makes the draft in Outlook, which needs Windows - use --dry-run elsewhere.")
         sys.exit(1)
-    if args.awards:
+    if getattr(args, "awards", False):
         sys.exit(run_awards(dry_run=args.dry_run))
-    sys.exit(run(lookback=args.lookback, dry_run=args.dry_run, summaries=not args.no_summary))
+    sys.exit(run(lookback=args.lookback, dry_run=args.dry_run, summaries=not args.no_summary, country=country))
 
 
 if __name__ == "__main__":

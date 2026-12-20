@@ -289,6 +289,7 @@ Run command:
     boring-setup hotkeys [--uninstall]
     boring-setup vocab [--uninstall]     (the morning vocab-digest task)
     boring-setup leadsAT [--uninstall]   (the daily leadsAT task)
+    boring-setup leadsSK [--uninstall]   (the daily leadsSK task)
 
 #### Config-backup
 Backs up the boring-stuff settings to the cloud folder and restores them,
@@ -921,6 +922,37 @@ logon and unlock, so a day the PC was off is caught up. One draft a day,
 never before `leadsAT.time`, and the award report once a week; a failed
 run is tried again at the next logon or unlock. Messages - also which
 national sources were skipped - go to `~/.boring-stuff/leadsAT.log`.
+
+#### LeadsSK
+New public IT tenders in Slovakia (focus: Bratislava) from TED, as their
+own Outlook **draft** `Summary leads for SK YYYY-MM-DD` with
+`leads-SK-YYYY-MM-DD.csv` attached (issue #168) - never merged with the
+Austrian one, never sent. It is leadsAT's code for another country:
+
+    leadsSK                 (search and make the draft now)
+    leadsSK --lookback 30   (search the last 30 days instead of leadsSK.lookbackDays)
+    leadsSK --dry-run       (print the list - no draft, nothing remembered)
+    leadsSK --no-summary    (no Claude calls)
+    leadsSK --status        (the settings and the daily task)
+
+The search is `leadsSK.query` - by default the Slovak buyers' and the
+work performed in Slovakia - OR'ed with the same CPV codes performed in
+Bratislava (NUTS SK01), which the draft and the CSV's `Bratislava` column
+mark. Titles and descriptions are in English when TED has them, else in
+Slovak; the default `leadsSK.keywords` mix English and Slovak words
+(softvér, vývoj, údržba, dáta, umelá inteligencia, ...). Only TED: no
+national notices and no award report.
+
+Its own settings (`leadsSK.query`, `.cpv`, `.keywords`, `.recipients`,
+`.lookbackDays`, `.emptyDraft`, `.time`), state
+(`~/.boring-stuff/leadsSK-seen.json`), log (`leadsSK.log`) and daily task:
+
+    boring-setup leadsSK             (the task BoringStuffLeadsSK, default 08:05)
+
+The Claude summary, the go/no-go and its skills matrix work as in
+leadsAT, with leadsAT's settings (`leadsAT.model`, `.goNoGoScore`,
+`.skillsFile`); the monthly AI cost cap `leadsAT.aiMonthlyCapUsd` counts
+the calls of both commands together.
 
 #### Mp4to3
 Extract mp3 audio from an .mp4 file, or every .mp4 file already sitting in

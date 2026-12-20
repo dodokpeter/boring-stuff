@@ -1,5 +1,6 @@
 # boring-setup leadsAT - the Windows scheduled task that runs leadsAT once
-# a day at leadsAT.time (issue #163).
+# a day at leadsAT.time (issue #163); boring-setup leadsSK the same for
+# leadsSK at leadsSK.time (issue #168), as its own task.
 #
 # boring-setup leadsAT              register (or refresh) the task
 # boring-setup leadsAT --uninstall  remove it
@@ -22,15 +23,21 @@ from datetime import date
 from pathlib import Path
 from xml.sax.saxutils import escape
 
-from cases.vocab.vocabulary import saved_value
+from cases.webs.leads_at import AT, SK
 from core.programs import system_program
 
 TASK_NAME = "BoringStuffLeadsAT"
 SCRIPT = Path(__file__).resolve().with_name("leads_at.py")
+SCRIPTS = {"AT": SCRIPT, "SK": SCRIPT.with_name("leads_sk.py")}
 PYTHONW_PATH = Path(sys.executable).resolve().with_name("pythonw.exe")
+COUNTRIES = {"leadsAT": AT, "leadsSK": SK}
 
 
-def task_xml(time_of_day, today=None):
+def task_name(country=AT):
+    return f"BoringStuffLeads{country.code}"
+
+
+def task_xml(time_of_day, today=None, country=AT):
     """The task definition: daily at `time_of_day` (HH:MM:SS), on logon and
     on unlock, running leadsAT --run with pythonw."""
     start = f"{(today or date.today()).isoformat()}T{time_of_day}"
@@ -38,7 +45,7 @@ def task_xml(time_of_day, today=None):
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Boring Stuff: new Austrian IT tenders from TED as an Outlook draft (leadsAT).</Description>
+    <Description>Boring Stuff: new {country.adjective} IT tenders as an Outlook draft ({country.command}).</Description>
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
@@ -77,7 +84,7 @@ def task_xml(time_of_day, today=None):
   <Actions Context="Author">
     <Exec>
       <Command>{escape(str(PYTHONW_PATH))}</Command>
-      <Arguments>"{escape(str(SCRIPT))}" --run</Arguments>
+      <Arguments>"{escape(str(SCRIPTS[country.code]))}" --run</Arguments>
     </Exec>
   </Actions>
 </Task>
@@ -93,60 +100,62 @@ def schtasks(*args):
     )
 
 
-def register(time_of_day):
+def register(time_of_day, country=AT):
     """Create the task, or replace it (/F) - also how a new time is applied."""
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "task.xml"
-        path.write_text(task_xml(time_of_day), encoding="utf-16")
-        result = schtasks("/Create", "/TN", TASK_NAME, "/XML", str(path), "/F")
+        path.write_text(task_xml(time_of_day, country=country), encoding="utf-16")
+        result = schtasks("/Create", "/TN", task_name(country), "/XML", str(path), "/F")
     if result.returncode != 0:
         raise RuntimeError((result.stderr or result.stdout or "schtasks failed").strip())
 
 
-def registered_time():
+def registered_time(country=AT):
     """The task's daily time (HH:MM:SS), or None if there is no task."""
-    result = schtasks("/Query", "/TN", TASK_NAME, "/XML")
+    result = schtasks("/Query", "/TN", task_name(country), "/XML")
     if result.returncode != 0:
         return None
     match = re.search(r"<StartBoundary>[^<]*T(\d\d:\d\d:\d\d)", result.stdout)
     return match.group(1) if match else ""
 
 
-def describe():
-    current = registered_time()
+def describe(country=AT):
+    current = registered_time(country)
     if current is None:
-        return "Daily task: not set up (boring-setup leadsAT)."
+        return f"Daily task: not set up (boring-setup {country.command})."
     return f"Daily task: at {current[:5]}, or at the next logon or unlock after it."
 
 
-def install():
-    time_of_day = saved_value("leadsAT.time")
-    register(time_of_day)
-    print(f"Registered '{TASK_NAME}': leadsAT makes the Outlook draft daily at {time_of_day[:5]}.")
+def install(country=AT):
+    time_of_day = country.setting("time")
+    register(time_of_day, country)
+    name = task_name(country)
+    print(f"Registered '{name}': {country.command} makes the Outlook draft daily at {time_of_day[:5]}.")
     print("A run missed while the PC is off or asleep happens when you log on or unlock it - once a day.")
-    print("Outlook (classic) must be set up on this PC; the log is ~/.boring-stuff/leadsAT.log.")
+    print(f"Outlook (classic) must be set up on this PC; the log is ~/.boring-stuff/{country.command}.log.")
 
 
-def uninstall():
-    if registered_time() is None:
-        print(f"'{TASK_NAME}' is not registered - nothing to remove.")
+def uninstall(country=AT):
+    name = task_name(country)
+    if registered_time(country) is None:
+        print(f"'{name}' is not registered - nothing to remove.")
         return
-    result = schtasks("/Delete", "/TN", TASK_NAME, "/F")
+    result = schtasks("/Delete", "/TN", name, "/F")
     if result.returncode != 0:
-        print(f"Couldn't remove '{TASK_NAME}': {(result.stderr or result.stdout or 'schtasks failed').strip()}")
+        print(f"Couldn't remove '{name}': {(result.stderr or result.stdout or 'schtasks failed').strip()}")
         sys.exit(1)
-    print(f"Removed '{TASK_NAME}'.")
+    print(f"Removed '{name}'.")
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description="Set up the daily leadsAT task")
+def main(argv=None, country=AT):
+    parser = argparse.ArgumentParser(description=f"Set up the daily {country.command} task")
     parser.add_argument("--uninstall", action="store_true", help="remove the task")
     args = parser.parse_args(argv)
     if args.uninstall:
-        uninstall()
+        uninstall(country)
         return
     try:
-        install()
+        install(country)
     except RuntimeError as error:
         print(f"Couldn't register the task: {error}")
         sys.exit(1)

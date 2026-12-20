@@ -39,6 +39,7 @@ SECTION_TITLES = {
     "me": "Me",
     "vocab": "Vocabulary",
     "leadsAT": "Tender leads (AT)",
+    "leadsSK": "Tender leads (SK)",
 }
 OTHER = "Other"
 
