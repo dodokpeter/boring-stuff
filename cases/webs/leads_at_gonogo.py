@@ -11,10 +11,12 @@
 # ~/.boring-stuff/leadsAT-docs/<notice>/ for audit, and a tender already
 # rated there is not sent to Claude again.
 
-import html
+import hashlib
 import io
 import json
 import re
+import time
+from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
@@ -23,21 +25,24 @@ import requests
 from cases.vocab import translator
 from cases.vocab.vocabulary import saved_value
 from cases.webs.leads_at_ai import CapReached
-from cases.webs.leads_at_national import is_public_url
+from cases.webs.leads_at_national import public_get
 from core.configuration.user_conf import config_directory
 
 DOCS_NAME = "leadsAT-docs"
 SKILLS_NAME = "leadsAT-skills.yml"
 TED_PDF = "https://ted.europa.eu/en/notice/{number}/pdf"
-TIMEOUT = 60
+TIMEOUT = (10, 30)  # connect, each read
+DOCUMENT_SECONDS = 120  # the whole download of one document
 MAX_BYTES = 15 * 1024 * 1024  # per document
+HTML_CHARS = 2_000_000  # of a documents page that is read for text and links
 MAX_PDFS = 3  # linked from the documents page
 TEXT_CHARS = 30000  # of all documents together, sent to Claude
 SKILLS_CHARS = 6000
 VERDICTS = ("Go", "Maybe", "No-go")
 HEADERS = {"User-Agent": "boring-stuff-leadsAT (public tender documents)"}
-LOGIN = re.compile(r"<input[^>]+type=[\"']?password", re.IGNORECASE)  # a sign-in form, not a mere link to one
-PDF_LINK = re.compile(r"""href=["']([^"']+\.pdf(?:\?[^"']*)?)["']""", re.IGNORECASE)
+# Bounded repeats: a crafted page can't make these take long.
+LOGIN = re.compile(r"<input\b[^>]{0,500}type=[\"']?password", re.IGNORECASE)  # a sign-in form, not a link to one
+PDF_LINK = re.compile(r"""href=["']([^"'<>]{1,2000}\.pdf(?:\?[^"'<>]{0,2000})?)["']""", re.IGNORECASE)
 
 FIELDS = ("scope", "roles_skills", "eligibility", "lots", "deadlines", "evaluation")
 LABELS = {
@@ -86,8 +91,17 @@ Description: {description}
 
 
 def docs_folder(tender):
-    safe = re.sub(r"[^\w.-]", "_", tender.number)[:80]
-    return config_directory() / DOCS_NAME / safe
+    """~/.boring-stuff/leadsAT-docs/<source>-<readable part>-<hash>: the hash
+    keeps two notice numbers apart, and no number can name '.' or '..'."""
+    number = str(tender.number)
+    readable = re.sub(r"[^A-Za-z0-9-]", "_", number)[:40]
+    digest = hashlib.sha256(f"{tender.source}|{number}".encode()).hexdigest()[:16]
+    source = re.sub(r"[^A-Za-z0-9-]", "_", str(tender.source))[:20]
+    root = config_directory() / DOCS_NAME
+    folder = root / f"{source}-{readable}-{digest}"
+    if not folder.resolve().is_relative_to(root.resolve()):
+        raise ValueError(f"unsafe folder for {number!r}")
+    return folder
 
 
 def skills_path():
@@ -113,28 +127,48 @@ def pdf_text(data):
         return ""
 
 
+class TextOnly(HTMLParser):
+    """The visible text of a page, without scripts and styles (linear time)."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts, self.hidden = [], 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self.hidden += 1
+
+    def handle_endtag(self, tag):
+        if tag in ("script", "style") and self.hidden:
+            self.hidden -= 1
+
+    def handle_data(self, data):
+        if not self.hidden:
+            self.parts.append(data)
+
+
 def page_text(markup):
-    markup = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", markup)
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+    parser = TextOnly()
+    parser.feed(markup[:HTML_CHARS])
+    parser.close()
+    return " ".join(" ".join(parser.parts).split())
 
 
 def fetch(url, get):
     """(bytes, content type, final URL), or None when it can't be fetched
-    without signing in (or is too big, or not a public address)."""
-    if not is_public_url(url):
-        return None
+    without signing in (or is too big, too slow, or not a public address)."""
     try:
-        response = get(url, headers=HEADERS, timeout=TIMEOUT, stream=True)
+        response = public_get(url, get, headers=HEADERS, timeout=TIMEOUT, stream=True)
     except requests.RequestException:
         return None
     try:
         final = getattr(response, "url", "") or url
-        if response.status_code != 200 or not is_public_url(final):
+        if response.status_code != 200:
             return None
-        chunks, size = [], 0
+        chunks, size, deadline = [], 0, time.monotonic() + DOCUMENT_SECONDS
         for chunk in response.iter_content(65536):
             size += len(chunk)
-            if size > MAX_BYTES:
+            if size > MAX_BYTES or time.monotonic() > deadline:
                 return None
             chunks.append(chunk)
         return b"".join(chunks), response.headers.get("Content-Type", ""), final
@@ -160,7 +194,7 @@ def documents(tender, get=requests.get):
             if data.startswith(b"%PDF"):
                 found.append(("documents.pdf", data, pdf_text(data)))
             elif "html" in kind.lower() or data.lstrip()[:1] == b"<":
-                markup = data.decode("utf-8", "replace")
+                markup = data[:HTML_CHARS].decode("utf-8", "replace")
                 if not LOGIN.search(markup):
                     found.append(("documents-page.html", data, page_text(markup)))
                     host = urlparse(final).netloc
@@ -230,11 +264,14 @@ def assess(tenders, model, ask, get=requests.get, log=print):
             if isinstance(error, CapReached):
                 break  # no more calls this month
             continue
-        folder.mkdir(parents=True, exist_ok=True)
-        for name, data, _text in docs:
-            (folder / name).write_bytes(data)
         result["documents"] = [name for name, _data, _text in docs]
-        stored.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-        tender.gonogo = result
+        tender.gonogo = result  # kept for today's draft even if it can't be saved
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            for name, data, _text in docs:
+                (folder / name).write_bytes(data)
+            stored.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        except OSError as error:
+            log(f"Go/no-go of {tender.number} could not be saved in {folder}: {error}")
         done += 1
     return done

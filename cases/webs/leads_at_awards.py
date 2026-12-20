@@ -9,6 +9,9 @@
 # ones it read (a national source lists far too many notices to re-read a
 # year of them weekly); that file keeps 400 days.
 #
+# The same contract is often on TED and in a national source: it counts
+# once, from TED - matched by its eForms procedure id, else by title and buyer.
+#
 # A TED notice with several winners (a framework agreement with partners)
 # counts a win for each, but its value goes to nobody: TED doesn't say how
 # it is split. A national result gives each winner its own tender's value.
@@ -38,6 +41,7 @@ FIELDS = [
     "total-value",
     "total-value-cur",
     "publication-date",
+    "procedure-identifier",
 ]
 # Placeholders some buyers publish instead of the winners' names.
 ANONYMOUS = re.compile(r"rahmenvereinbarungspartner|^(los|lot)\s*\d+\s+partner|^partner\s*\d+$", re.IGNORECASE)
@@ -60,6 +64,7 @@ class Award:
     source: str  # "TED" or "AT-national"
     notice: str  # publication number or notice id
     link: str = ""
+    procedure: str = ""  # eForms procedure (folder) id - the same on TED and national
 
 
 def subject(today):
@@ -87,6 +92,8 @@ def from_ted(notice, in_language, notice_url):
     currency = currency[0] if isinstance(currency, list) and currency else str(currency or "")
     shown = str(value) if isinstance(value, (int, float)) and len(winners) == 1 else ""
     number = str(notice.get("publication-number") or "")
+    procedure = notice.get("procedure-identifier")
+    procedure = procedure[0] if isinstance(procedure, list) and procedure else procedure
     return [
         Award(
             date=str(notice.get("publication-date") or "")[:10],
@@ -98,6 +105,7 @@ def from_ted(notice, in_language, notice_url):
             source="TED",
             notice=number,
             link=notice_url.format(number=number),
+            procedure=str(procedure or ""),
         )
         for winner in winners
     ]
@@ -130,6 +138,7 @@ def from_national(notice):
             source="AT-national",
             notice=notice["id"],
             link=notice.get("source_url", ""),
+            procedure=notice.get("folder", ""),
         )
         for winner, value, currency in notice["winners"]
         if winner and not ANONYMOUS.search(winner)
@@ -189,6 +198,29 @@ def euros(award):
         return 0.0
 
 
+def contract_key(award):
+    """Title and buyer, without case, spaces and punctuation."""
+    return re.sub(r"\W+", "", f"{award.title}|{award.buyer}".lower())
+
+
+def distinct(awards):
+    """Each contract once: the same notice, the same eForms procedure, or a
+    national copy with a TED award's title and buyer count once, from TED."""
+    kept, notices, procedures, ted_contracts = [], set(), set(), set()
+    for award in sorted(awards, key=lambda a: a.source != "TED"):  # TED first
+        if (award.source, award.notice) in notices or (award.procedure and award.procedure in procedures):
+            continue
+        if award.source != "TED" and contract_key(award) in ted_contracts:
+            continue
+        notices.add((award.source, award.notice))
+        if award.procedure:
+            procedures.add(award.procedure)
+        if award.source == "TED":
+            ted_contracts.add(contract_key(award))
+        kept.append(award)
+    return kept
+
+
 def top_winners(awards, today, top=TOP):
     """[(name, wins, EUR, [buyers], last win, sources)] of the last 12
     months, most wins first (then value). A notice counts once per winner."""
@@ -199,17 +231,14 @@ def top_winners(awards, today, top=TOP):
             groups[winner_key(award.winner)].append(award)
     rows = []
     for won in groups.values():
-        notices = {}
-        for award in won:
-            notices.setdefault((award.source, award.notice), award)
-        unique = list(notices.values())
+        unique = distinct(won)
         name = Counter(a.winner for a in won).most_common(1)[0][0]
         buyers = [buyer for buyer, _ in Counter(a.buyer for a in unique if a.buyer).most_common(3)]
         rows.append(
             (
                 name,
                 len(unique),
-                sum(euros(a) for a in won),
+                sum(euros(a) for a in unique),
                 buyers,
                 max(a.date for a in unique),
                 sorted({a.source for a in unique}),
@@ -257,7 +286,15 @@ def render_top_csv(rows, cell):
     writer.writerow(CSV_TOP)
     for rank, (name, wins, value, buyers, last, sources) in enumerate(rows, 1):
         writer.writerow(
-            [rank, cell(name), wins, f"{value:.2f}" if value else "", cell("; ".join(buyers)), last, ", ".join(sources)]
+            [
+                rank,
+                cell(name),
+                wins,
+                f"{value:.2f}" if value else "",
+                cell("; ".join(buyers)),
+                cell(last),
+                ", ".join(sources),
+            ]
         )
     return "\ufeff" + out.getvalue()
 
@@ -269,13 +306,13 @@ def render_all_csv(awards, cell):
     for a in sorted(awards, key=lambda a: (a.date, a.winner), reverse=True):
         writer.writerow(
             [
-                a.date,
+                cell(a.date),
                 cell(a.winner),
-                a.value,
+                cell(a.value),
                 cell(a.currency),
                 cell(a.buyer),
                 cell(a.title),
-                a.source,
+                cell(a.source),
                 cell(a.link or a.notice),
             ]
         )

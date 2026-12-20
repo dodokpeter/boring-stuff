@@ -9,14 +9,19 @@
 # ~/.boring-stuff/leadsAT-national-cache.json instead of the network. A
 # source that can't be read or isn't a notice list is logged and skipped -
 # it never stops the run.
+#
+# Every address a notice or the catalogue gives is fetched only when its
+# host resolves to public addresses, and each redirect is checked the same
+# way before it is followed (public_get) - never this PC or the local network.
 
 import ipaddress
 import json
+import socket
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import requests
 
@@ -32,6 +37,9 @@ WORKERS = 8
 MAX_NOTICES_PER_SOURCE = 4000  # the newest, when a source changed more in the window
 CACHE_NAME = "leadsAT-national-cache.json"
 CACHE_DAYS = 120
+CACHE_VERSION = 2  # entries of another version are read again
+REDIRECTS = 5
+REDIRECT_CODES = (301, 302, 303, 307, 308)
 HEADERS = {"User-Agent": "boring-stuff-leadsAT (open data reader)"}
 
 
@@ -43,20 +51,60 @@ class National:
     failed_sources: int = 0
 
 
-def is_public_url(url):
-    """http(s) to a named host or a public address - never this PC or the
-    local network, whatever a notice or catalogue entry says."""
+class NotPublic(requests.RequestException):
+    """The address (or a redirect) leads to this PC or the local network."""
+
+
+def resolve(host, port):
+    """The addresses `host` resolves to (a hook for the tests)."""
+    return [info[4][0] for info in socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)]
+
+
+def is_global(address):
     try:
-        parsed = urlparse(url)
+        return ipaddress.ip_address(str(address).split("%", 1)[0]).is_global
     except ValueError:
         return False
-    host = (parsed.hostname or "").lower()
+
+
+def is_public_url(url):
+    """http(s) to a host whose every address is public - never this PC or
+    the local network, whatever a notice or catalogue entry says."""
+    try:
+        parsed = urlparse(url)
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower().rstrip(".")
     if parsed.scheme not in ("http", "https") or not host or host == "localhost" or host.endswith(".localhost"):
         return False
     try:
         return ipaddress.ip_address(host).is_global
     except ValueError:
-        return True  # a name, not an address
+        pass  # a name, not an address
+    try:
+        addresses = resolve(host, port)
+    except (OSError, UnicodeError, ValueError):
+        return False
+    return bool(addresses) and all(is_global(address) for address in addresses)
+
+
+def public_get(url, get=requests.get, **kwargs):
+    """get(url) that refuses a non-public address and follows at most
+    REDIRECTS redirects itself, checking each one first. Raises NotPublic
+    (a requests.RequestException)."""
+    for _hop in range(REDIRECTS + 1):
+        if not is_public_url(url):
+            raise NotPublic(f"not a public web address: {url}")
+        response = get(url, allow_redirects=False, **kwargs)
+        location = (response.headers or {}).get("Location") if response.status_code in REDIRECT_CODES else None
+        if not location:
+            return response
+        close = getattr(response, "close", None)
+        if close:
+            close()
+        url = urljoin(url, location)
+    raise NotPublic(f"more than {REDIRECTS} redirects")
 
 
 def discover_sources(get=requests.get, log=print):
@@ -152,7 +200,7 @@ def collect(lookback, cpv, today=None, get=requests.get, log=print):
     seen_notices = set()
     for name, url in sources:
         try:
-            response = get(url, headers=HEADERS, timeout=TIMEOUT)
+            response = public_get(url, get, headers=HEADERS, timeout=TIMEOUT)
             response.raise_for_status()
             items = read_list(response.content)
         except (requests.RequestException, ValueError) as error:
@@ -163,9 +211,8 @@ def collect(lookback, cpv, today=None, get=requests.get, log=print):
         if len(recent) > MAX_NOTICES_PER_SOURCE:
             log(f"National source {name}: {len(recent)} changed notices, the newest {MAX_NOTICES_PER_SOURCE} read.")
             recent = recent[:MAX_NOTICES_PER_SOURCE]
-        recent = [item for item in recent if is_public_url(item[0])]
         todo = [
-            (item_url, changed) for item_url, changed in recent if cache.get(item_url, {}).get("changed") != changed
+            (item_url, changed) for item_url, changed in recent if needs_reading(cache.get(item_url), changed, prefixes)
         ]
         failed = 0
         with ThreadPoolExecutor(max_workers=WORKERS) as pool:
@@ -175,16 +222,12 @@ def collect(lookback, cpv, today=None, get=requests.get, log=print):
                 if isinstance(result, Exception):
                     failed += 1
                     continue
-                cache[item_url] = {
-                    "changed": changed,
-                    "seen": today.isoformat(),
-                    "notice": result if result and relevant(result, prefixes) else None,
-                }
+                cache[item_url] = cache_entry(result, changed, today, prefixes)
         if failed:
             log(f"National source {name}: {failed} of {len(todo)} notices could not be read.")
         for item_url, _changed in recent:
             notice = (cache.get(item_url) or {}).get("notice")
-            if not notice or notice["id"] in seen_notices:
+            if not notice or not relevant(notice, prefixes) or notice["id"] in seen_notices:
                 continue
             seen_notices.add(notice["id"])
             notice = {**notice, "source_url": item_url}
@@ -193,11 +236,36 @@ def collect(lookback, cpv, today=None, get=requests.get, log=print):
     return national
 
 
+def cache_entry(notice, changed, today, prefixes):
+    """What the cache keeps of a notice: always its kind and CPV codes, so a
+    later change of leadsAT.cpv can tell which to read again; the whole
+    notice only when it is relevant now (the cache stays small)."""
+    return {
+        "v": CACHE_VERSION,
+        "changed": changed,
+        "seen": today.isoformat(),
+        "kind": notice["kind"] if notice else None,
+        "cpv": notice["cpv"] if notice else [],
+        "notice": notice if notice and relevant(notice, prefixes) else None,
+    }
+
+
+def needs_reading(entry, changed, prefixes):
+    """True when the cached entry is missing, changed, of an older version,
+    or relevant to today's CPV codes without the notice kept."""
+    if not isinstance(entry, dict) or entry.get("v") != CACHE_VERSION or entry.get("changed") != changed:
+        return True
+    if entry.get("notice"):
+        return False
+    light = {"kind": entry.get("kind"), "cpv": entry.get("cpv") or []}
+    return bool(light["kind"]) and relevant(light, prefixes)
+
+
 def fetch_notice(url, get):
     """The parsed notice, None for a notice leadsAT doesn't read (another
     format or kind), or the exception when it couldn't be fetched."""
     try:
-        response = get(url, headers=HEADERS, timeout=TIMEOUT)
+        response = public_get(url, get, headers=HEADERS, timeout=TIMEOUT)
         response.raise_for_status()
     except requests.RequestException as error:
         return error
