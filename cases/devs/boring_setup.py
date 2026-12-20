@@ -15,6 +15,8 @@
 # boring-setup vocab --uninstall          remove it again
 # boring-setup leadsAT                    the daily leadsAT task (issue #163)
 # boring-setup leadsAT --uninstall        remove it again
+# boring-setup leadsSK                    the daily leadsSK task (issue #168)
+# boring-setup leadsSK --uninstall        remove it again
 #
 # Works the same from a git clone and after `uv tool install`: the setup
 # points at the commands installed beside this one (core/wrappers.py). Re-run
@@ -26,7 +28,7 @@ import sys
 from core.policy import ensure_allowed
 from core.stats import record_usage
 
-TARGETS = ("taskbar", "explorer-menu", "hotkeys", "vocab", "leadsAT")
+TARGETS = ("taskbar", "explorer-menu", "hotkeys", "vocab", "leadsAT", "leadsSK")
 
 
 def run_setup(target, uninstall):
@@ -38,8 +40,11 @@ def run_setup(target, uninstall):
         from cases.devs.explorer_menu import setup_explorer_menu as setup
     elif target == "hotkeys":
         from cases.devs.hotkeys import setup_hotkeys as setup
-    elif target == "leadsAT":
-        from cases.webs import leads_at_schedule as setup
+    elif target in ("leadsAT", "leadsSK"):
+        from cases.webs import leads_at_schedule
+
+        leads_at_schedule.main(["--uninstall"] if uninstall else [], country=leads_at_schedule.COUNTRIES[target])
+        return
     else:
         from cases.vocab import schedule as setup
     setup.main(["--uninstall"] if uninstall else [])
@@ -50,7 +55,7 @@ def main(argv=None):
     record_usage("boring-setup")
     parser = argparse.ArgumentParser(
         description="Set up (or remove) the taskbar icon, the Explorer menu, the global hotkeys "
-        "the morning vocabulary email or the daily tender draft (leadsAT)"
+        "the morning vocabulary email or the daily tender drafts (leadsAT, leadsSK)"
     )
     parser.add_argument("target", choices=TARGETS, help="what to set up")
     parser.add_argument("--uninstall", action="store_true", help="remove it instead of setting it up")

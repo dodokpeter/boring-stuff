@@ -83,6 +83,11 @@ not backfilled here.
 
 ### Added
 
+- `leadsSK` (issue #168): new Slovak IT tenders from TED (Bratislava
+  marked) as their own Outlook draft "Summary leads for SK YYYY-MM-DD"
+  with a CSV - leadsAT's code with the country as a parameter. Own
+  settings `leadsSK.*`, state, log and daily task (`boring-setup
+  leadsSK`); the AI cost cap is shared with leadsAT.
 - `leadsAT` v2 (issue #165): Austrian national notices from the
   Kerndatenquellen on data.gv.at (eForms XML) join the daily draft, marked
   `AT-national` and shown once when also on TED; a weekly second draft

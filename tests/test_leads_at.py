@@ -369,7 +369,7 @@ def test_cell_neutralises_every_formula_start(text):
 
 
 def test_a_draft_whose_tenders_cant_be_remembered_ends_the_day_all_the_same(monkeypatch):
-    def locked(numbers, today):
+    def locked(numbers, today, country=None):
         raise PermissionError("leadsAT-seen.json is in use")
 
     monkeypatch.setattr(leads_at, "remember", locked)
@@ -523,11 +523,12 @@ def test_uninstall_removes_the_task(monkeypatch, capsys):
 
 def test_boring_setup_knows_the_leadsat_task(monkeypatch):
     calls = []
-    monkeypatch.setattr(leads_at_schedule, "main", calls.append)
+    monkeypatch.setattr(leads_at_schedule, "main", lambda argv, country: calls.append((argv, country.command)))
 
     boring_setup.run_setup("leadsAT", uninstall=True)
+    boring_setup.run_setup("leadsSK", uninstall=False)
 
-    assert calls == [["--uninstall"]]
+    assert calls == [(["--uninstall"], "leadsAT"), ([], "leadsSK")]
 
 
 # --- the command ----------------------------------------------------------------
@@ -550,7 +551,7 @@ def test_the_command_runs_with_the_lookback(monkeypatch):
         leads_at.main(["--lookback", "30"])
 
     assert exc_info.value.code == 0
-    assert calls == [{"lookback": 30, "dry_run": False, "summaries": True}]
+    assert calls == [{"lookback": 30, "dry_run": False, "summaries": True, "country": leads_at.AT}]
 
 
 def test_no_summary_turns_claude_off(monkeypatch):
@@ -561,7 +562,7 @@ def test_no_summary_turns_claude_off(monkeypatch):
     with pytest.raises(SystemExit):
         leads_at.main(["--no-summary", "--dry-run"])
 
-    assert calls == [{"lookback": None, "dry_run": True, "summaries": False}]
+    assert calls == [{"lookback": None, "dry_run": True, "summaries": False, "country": leads_at.AT}]
 
 
 def test_without_windows_only_a_dry_run_works(monkeypatch, capsys):

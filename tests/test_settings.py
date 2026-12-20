@@ -51,6 +51,13 @@ EXPECTED_KEYS = {
     "leadsAT.skillsFile",
     "leadsAT.aiMonthlyCapUsd",
     "leadsAT.awardsDay",
+    "leadsSK.query",
+    "leadsSK.cpv",
+    "leadsSK.keywords",
+    "leadsSK.recipients",
+    "leadsSK.lookbackDays",
+    "leadsSK.emptyDraft",
+    "leadsSK.time",
 }
 
 

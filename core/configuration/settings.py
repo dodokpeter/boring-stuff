@@ -703,7 +703,80 @@ LEADS_SETTINGS = (
     ),
 )
 
-SETTINGS = SETTINGS + VOCAB_SETTINGS + LEADS_SETTINGS
+LEADS_SK_SETTINGS = (
+    Setting(
+        "leadsSK.query",
+        TEXT,
+        "(buyer-country IN (SVK) OR place-of-performance IN (SVK)) AND classification-cpv IN ({cpv})"
+        " AND form-type IN (competition)",
+        "SK tender search query",
+        "TED expert-search query of leadsSK; {cpv} is replaced by the CPV codes. The same CPV codes "
+        "performed in Bratislava (NUTS SK01) and the publication date are added by leadsSK.",
+        ("leadsSK",),
+        check_not_empty,
+    ),
+    Setting(
+        "leadsSK.cpv",
+        TEXT,
+        "72000000 48000000",
+        "SK tender CPV codes",
+        "CPV codes leadsSK searches, separated by spaces (a code includes its sub-codes): "
+        "72000000 IT services, 48000000 software.",
+        ("leadsSK",),
+        check_cpv_codes,
+    ),
+    Setting(
+        "leadsSK.keywords",
+        TEXT,
+        "Java, .NET, Cloud, Azure, AWS, SAP, Data, AI, Python, DevOps, Banking, DORA, softvér, softvéru, vývoj, "
+        "údržba, údržby, dáta, dát, umelá inteligencia, informačný systém",
+        "SK tender keywords",
+        "Comma-separated words (Slovak and English); a tender's score is how many of them its title has.",
+        ("leadsSK",),
+        check_optional_text,
+    ),
+    Setting(
+        "leadsSK.recipients",
+        TEXT,
+        "",
+        "SK tender draft recipients",
+        "Filled in as the To of leadsSK's Outlook draft, separated by ; - empty: fill them in yourself.",
+        ("leadsSK",),
+        check_optional_emails,
+    ),
+    Setting(
+        "leadsSK.lookbackDays",
+        NUMBER,
+        3,
+        "SK tender lookback days",
+        "leadsSK searches tenders published in the last this many days; ones already in a draft are left out.",
+        ("leadsSK",),
+        check_positive_whole_number,
+        minimum=1,
+    ),
+    Setting(
+        "leadsSK.emptyDraft",
+        CHOICE_OR_TEXT,
+        "off",
+        "SK draft when no tenders",
+        "on: leadsSK makes a one-line 'no new tenders' draft when it finds nothing new; off: no draft.",
+        ("leadsSK",),
+        check_on_off,
+        choices=("off", "on"),
+    ),
+    Setting(
+        "leadsSK.time",
+        TIME,
+        "08:05:00",
+        "SK tender draft time",
+        "When Windows Task Scheduler runs leadsSK each day (HH:MM:00); a run missed while the PC was off "
+        "happens at the next logon or unlock. Apply with boring-setup leadsSK.",
+        ("leadsSK",),
+        check_schedule_time,
+    ),
+)
+
+SETTINGS = SETTINGS + VOCAB_SETTINGS + LEADS_SETTINGS + LEADS_SK_SETTINGS
 
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
