@@ -1,6 +1,7 @@
 # boring-setup leadsAT - the Windows scheduled task that runs leadsAT once
 # a day at leadsAT.time (issue #163); boring-setup leadsSK the same for
-# leadsSK at leadsSK.time (issue #168), as its own task.
+# leadsSK at leadsSK.time (issue #168) and leadsESA at leadsESA.time
+# (issue #170), each as its own task.
 #
 # boring-setup leadsAT              register (or refresh) the task
 # boring-setup leadsAT --uninstall  remove it
@@ -24,13 +25,14 @@ from pathlib import Path
 from xml.sax.saxutils import escape
 
 from cases.webs.leads_at import AT, SK
+from cases.webs.leads_esa import ESA
 from core.programs import system_program
 
 TASK_NAME = "BoringStuffLeadsAT"
 SCRIPT = Path(__file__).resolve().with_name("leads_at.py")
-SCRIPTS = {"AT": SCRIPT, "SK": SCRIPT.with_name("leads_sk.py")}
+SCRIPTS = {"AT": SCRIPT, "SK": SCRIPT.with_name("leads_sk.py"), "ESA": SCRIPT.with_name("leads_esa.py")}
 PYTHONW_PATH = Path(sys.executable).resolve().with_name("pythonw.exe")
-COUNTRIES = {"leadsAT": AT, "leadsSK": SK}
+COUNTRIES = {"leadsAT": AT, "leadsSK": SK, "leadsESA": ESA}
 
 
 def task_name(country=AT):

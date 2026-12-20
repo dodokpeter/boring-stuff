@@ -290,6 +290,7 @@ Run command:
     boring-setup vocab [--uninstall]     (the morning vocab-digest task)
     boring-setup leadsAT [--uninstall]   (the daily leadsAT task)
     boring-setup leadsSK [--uninstall]   (the daily leadsSK task)
+    boring-setup leadsESA [--uninstall]  (the daily leadsESA task)
 
 #### Config-backup
 Backs up the boring-stuff settings to the cloud folder and restores them,
@@ -953,6 +954,48 @@ The Claude summary, the go/no-go and its skills matrix work as in
 leadsAT, with leadsAT's settings (`leadsAT.model`, `.goNoGoScore`,
 `.skillsFile`); the monthly AI cost cap `leadsAT.aiMonthlyCapUsd` counts
 the calls of both commands together.
+
+#### LeadsESA
+Open ESA tenders and calls for proposals (space and space business) from
+esa-star Publication - ESA doesn't publish on TED - as their own Outlook
+**draft** `Summary leads for ESA YYYY-MM-DD` with `leads-ESA-YYYY-MM-DD.csv`
+attached (issue #170). Never merged with the AT or SK draft, never sent.
+
+    leadsESA                (read the list and make the draft now)
+    leadsESA --dry-run      (print the list - no draft, nothing remembered)
+    leadsESA --no-summary   (no Claude calls)
+    leadsESA --status       (the settings and the daily task)
+
+It reads esa-star's public list (issued open competitions and calls for
+proposals) without a login and keeps the items:
+
+- whose closing date is still ahead (not cancelled),
+- open to one of `leadsESA.countries` (default `AT, SK`); an item without a
+  country list - the calls for proposals have none - is kept and marked
+  "not stated",
+- with at least `leadsESA.minScore` (default 1) of `leadsESA.keywords` in
+  the title or description - ESA has no CPV codes. The default keywords
+  leave out words that mean something else in space projects (front-end,
+  architecture).
+
+The draft and the CSV give the title, type, deadline, eligible countries,
+score, summary and link, by score and then deadline. An item already
+drafted (by its TA number) is left out
+(`~/.boring-stuff/leadsESA-seen.json`).
+
+The list comes from the JSON interface esa-star's own page loads. It isn't
+documented and can change: an answer in another shape, or no answer, is
+logged with a clear message and makes no draft. The tender documents need
+an esa-star login, so the Claude summary and the go/no-go (as in leadsAT,
+with leadsAT's model, score, skills matrix and the shared monthly AI cost
+cap) use the public description only. esa-star's terms allow its content
+for taking part in ESA tenders, not for publishing or passing it on - keep
+the drafts within the team.
+
+Its own settings (`leadsESA.keywords`, `.countries`, `.minScore`,
+`.recipients`, `.emptyDraft`, `.time`), log (`leadsESA.log`) and daily task:
+
+    boring-setup leadsESA            (the task BoringStuffLeadsESA, default 08:10)
 
 #### Mp4to3
 Extract mp3 audio from an .mp4 file, or every .mp4 file already sitting in

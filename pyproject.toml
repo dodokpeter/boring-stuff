@@ -53,6 +53,7 @@ boring-setup = "cases.devs.boring_setup:main"
 vocab-digest = "cases.vocab.digest:main"
 leadsAT = "cases.webs.leads_at:main"
 leadsSK = "cases.webs.leads_sk:main"
+leadsESA = "cases.webs.leads_esa:main"
 
 # Windowed apps: uv sync makes a .exe for each that starts without a console.
 [project.gui-scripts]

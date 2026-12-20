@@ -83,6 +83,12 @@ not backfilled here.
 
 ### Added
 
+- `leadsESA` (issue #170): open ESA tenders and calls for proposals from
+  esa-star Publication (no login) as their own Outlook draft "Summary
+  leads for ESA YYYY-MM-DD" with a CSV - open to AT/SK (configurable),
+  closing date ahead, keywords in title or description. Own settings
+  `leadsESA.*`, state, log and daily task (`boring-setup leadsESA`); the
+  AI cost cap is shared with leadsAT and leadsSK.
 - `leadsSK` (issue #168): new Slovak IT tenders from TED (Bratislava
   marked) as their own Outlook draft "Summary leads for SK YYYY-MM-DD"
   with a CSV - leadsAT's code with the country as a parameter. Own
