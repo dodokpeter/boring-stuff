@@ -151,6 +151,16 @@ def check_lead_sources(value):
         raise ValueError(f"Unknown source {', '.join(unknown)} - use ted, national.")
 
 
+COUNTRY_CODE = re.compile(r"^[A-Za-z]{2}$")
+
+
+def check_country_codes(value):
+    """One or more two-letter country codes, separated by spaces or commas."""
+    codes = [code for code in re.split(r"[\s,;]+", str(value or "").strip()) if code]
+    if not codes or not all(COUNTRY_CODE.match(code) for code in codes):
+        raise ValueError(f"'{value}' must be two-letter country codes separated by commas, e.g. AT, SK.")
+
+
 def check_weekday_or_off(value):
     if str(value).strip().lower() not in (*WEEKDAYS, "off"):
         raise ValueError(f"'{value}' must be a weekday (monday ... sunday) or off.")
@@ -776,7 +786,69 @@ LEADS_SK_SETTINGS = (
     ),
 )
 
-SETTINGS = SETTINGS + VOCAB_SETTINGS + LEADS_SETTINGS + LEADS_SK_SETTINGS
+LEADS_ESA_SETTINGS = (
+    Setting(
+        "leadsESA.keywords",
+        TEXT,
+        "software, AI, artificial intelligence, machine learning, cloud, data platform, data processing, web, "
+        "portal, DevOps, cyber, IT infrastructure, Java, .NET, Python, Azure, AWS",
+        "ESA tender keywords",
+        "Comma-separated words; an ESA item's score is how many of them its title or description has. Avoid "
+        "words with another meaning in space projects (front-end, architecture).",
+        ("leadsESA",),
+        check_optional_text,
+    ),
+    Setting(
+        "leadsESA.countries",
+        TEXT,
+        "AT, SK",
+        "ESA tender countries",
+        "Two-letter codes, separated by commas: leadsESA keeps the open competitions open to one of them "
+        "(calls for proposals without a country list are kept and marked 'not stated').",
+        ("leadsESA",),
+        check_country_codes,
+    ),
+    Setting(
+        "leadsESA.minScore",
+        NUMBER,
+        1,
+        "ESA tender minimum score",
+        "ESA has no CPV codes: leadsESA drafts only items with at least this many keywords (0: every open item).",
+        ("leadsESA",),
+        check_whole_number,
+    ),
+    Setting(
+        "leadsESA.recipients",
+        TEXT,
+        "",
+        "ESA tender draft recipients",
+        "Filled in as the To of leadsESA's Outlook draft, separated by ; - empty: fill them in yourself.",
+        ("leadsESA",),
+        check_optional_emails,
+    ),
+    Setting(
+        "leadsESA.emptyDraft",
+        CHOICE_OR_TEXT,
+        "off",
+        "ESA draft when no items",
+        "on: leadsESA makes a one-line 'nothing new' draft when it finds nothing new; off: no draft.",
+        ("leadsESA",),
+        check_on_off,
+        choices=("off", "on"),
+    ),
+    Setting(
+        "leadsESA.time",
+        TIME,
+        "08:10:00",
+        "ESA tender draft time",
+        "When Windows Task Scheduler runs leadsESA each day (HH:MM:00); a run missed while the PC was off "
+        "happens at the next logon or unlock. Apply with boring-setup leadsESA.",
+        ("leadsESA",),
+        check_schedule_time,
+    ),
+)
+
+SETTINGS = SETTINGS + VOCAB_SETTINGS + LEADS_SETTINGS + LEADS_SK_SETTINGS + LEADS_ESA_SETTINGS
 
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 

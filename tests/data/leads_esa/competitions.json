@@ -1,0 +1,449 @@
+{
+ "start": 0,
+ "take": 50,
+ "total": 5,
+ "items": [
+  {
+   "activityNumber": "1000047394",
+   "closingDate": "2027-01-28T13:00:00",
+   "clarificationRequestDeadline": "2027-01-14T13:00:00",
+   "description": "The objective of this contract is to perform an Independent Software Verification and Validation (ISVV) for all critical software items on board LISA spacecraft. All newly developed software items, as well as reused items not previously subject to ISVV, will be submitted to a complete ISVV process.",
+   "eraVersion": 1,
+   "extensionRequestDeadline": "2027-01-14T13:00:00",
+   "firstPublicationDate": "2026-09-24T17:41:06",
+   "id": 195616,
+   "idEra": 25702,
+   "isArchived": false,
+   "isCancelled": false,
+   "isReissued": false,
+   "isToBeReissued": false,
+   "openDate": "2026-11-26T11:51:40",
+   "stageNumber": null,
+   "tanumber": "1-13710",
+   "title": "INDEPENDENT SOFTWARE VERIFICATION AND VALIDATION (ISVV) FOR THE LISA PROGRAMME",
+   "countries": [
+    {
+     "id": 1
+    },
+    {
+     "id": 67
+    },
+    {
+     "id": 27
+    },
+    {
+     "id": 26
+    },
+    {
+     "id": 25
+    },
+    {
+     "id": 24
+    },
+    {
+     "id": 23
+    },
+    {
+     "id": 22
+    },
+    {
+     "id": 19
+    },
+    {
+     "id": 17
+    },
+    {
+     "id": 16
+    },
+    {
+     "id": 15
+    },
+    {
+     "id": 13
+    },
+    {
+     "id": 12
+    },
+    {
+     "id": 11
+    },
+    {
+     "id": 10
+    },
+    {
+     "id": 9
+    },
+    {
+     "id": 8
+    },
+    {
+     "id": 7
+    },
+    {
+     "id": 6
+    },
+    {
+     "id": 5
+    },
+    {
+     "id": 2
+    },
+    {
+     "id": 168
+    }
+   ],
+   "products": [],
+   "technologies": [
+    {
+     "id": 138
+    }
+   ],
+   "status": {
+    "id": 2
+   },
+   "tenderType": {
+    "id": 5
+   },
+   "isFavourite": false,
+   "isNew": false,
+   "isUpdated": false
+  },
+  {
+   "activityNumber": "1000047359",
+   "closingDate": "2027-02-19T13:00:00",
+   "clarificationRequestDeadline": "2027-02-05T13:00:00",
+   "description": "EOCognitiveLab brings together the evolution of the sat mission series and ESA's work on Cognitive Cloud Computing in Space for Earth Observation (3CS4EO). The activity is intended to demonstrate the added values unlocked by AI-enabled, cooperative Earth Observation capabilities across multiple heterogeneous?satellites?(including, event-based acquisition replanning, coordinated acquisitions), onboard processing and inter-satellite-link information exchange,?for selected end-to-end Earth Observat",
+   "eraVersion": 1,
+   "extensionRequestDeadline": "2027-02-05T13:00:00",
+   "firstPublicationDate": "2026-09-24T17:41:13",
+   "id": 195617,
+   "idEra": 25733,
+   "isArchived": false,
+   "isCancelled": false,
+   "isReissued": false,
+   "isToBeReissued": false,
+   "openDate": "2026-12-14T11:46:48",
+   "stageNumber": null,
+   "tanumber": "1-13719",
+   "title": "JOINT IMPLEMENTATION OF SAT-3 AND COGNITIVE CLOUD COMPUTING IN SPACE (EOCOGNITIVELAB)",
+   "countries": [
+    {
+     "id": 1
+    },
+    {
+     "id": 168
+    },
+    {
+     "id": 67
+    },
+    {
+     "id": 62
+    },
+    {
+     "id": 28
+    },
+    {
+     "id": 27
+    },
+    {
+     "id": 26
+    },
+    {
+     "id": 25
+    },
+    {
+     "id": 24
+    },
+    {
+     "id": 23
+    },
+    {
+     "id": 22
+    },
+    {
+     "id": 20
+    },
+    {
+     "id": 19
+    },
+    {
+     "id": 17
+    },
+    {
+     "id": 18
+    },
+    {
+     "id": 15
+    },
+    {
+     "id": 13
+    },
+    {
+     "id": 12
+    },
+    {
+     "id": 11
+    },
+    {
+     "id": 10
+    },
+    {
+     "id": 9
+    },
+    {
+     "id": 8
+    },
+    {
+     "id": 7
+    },
+    {
+     "id": 6
+    },
+    {
+     "id": 5
+    },
+    {
+     "id": 4
+    },
+    {
+     "id": 2
+    },
+    {
+     "id": 16
+    }
+   ],
+   "products": [
+    {
+     "id": 151
+    }
+   ],
+   "technologies": [
+    {
+     "id": 210
+    },
+    {
+     "id": 214
+    }
+   ],
+   "status": {
+    "id": 2
+   },
+   "tenderType": {
+    "id": 5
+   },
+   "isFavourite": false,
+   "isNew": false,
+   "isUpdated": false
+  },
+  {
+   "activityNumber": "1000047353",
+   "closingDate": "2027-01-08T13:00:00",
+   "clarificationRequestDeadline": "2027-01-01T13:00:00",
+   "description": "Objective:To develop and assess quantum computing algorithms, methods and related tools for solving specific spacerelated computational challenges with higher performance and reliability than the state of the art achieved with the classical technologies.Description:Quantum computing technologies are progressing rapidly, with early-stage commercial and academicplatforms offering capabilities relevant to space applications. As one of the strategic sectors expected to benefit from quantum advantage",
+   "eraVersion": 1,
+   "extensionRequestDeadline": "2027-01-01T13:00:00",
+   "firstPublicationDate": "2026-09-24T17:41:29",
+   "id": 195618,
+   "idEra": 25701,
+   "isArchived": false,
+   "isCancelled": false,
+   "isReissued": false,
+   "isToBeReissued": false,
+   "openDate": "2026-11-11T11:15:26",
+   "stageNumber": null,
+   "tanumber": "1-13709",
+   "title": "QUANTUM COMPUTING ALGORITHMS DEVELOPMENT FOR SPACE APPLICATIONS - EXPRO+",
+   "countries": [
+    {
+     "id": 12
+    },
+    {
+     "id": 168
+    }
+   ],
+   "products": [
+    {
+     "id": 386
+    },
+    {
+     "id": 388
+    },
+    {
+     "id": 389
+    },
+    {
+     "id": 645
+    }
+   ],
+   "technologies": [
+    {
+     "id": 32
+    },
+    {
+     "id": 127
+    },
+    {
+     "id": 137
+    },
+    {
+     "id": 222
+    },
+    {
+     "id": 456
+    }
+   ],
+   "status": {
+    "id": 2
+   },
+   "tenderType": {
+    "id": 5
+   },
+   "isFavourite": false,
+   "isNew": false,
+   "isUpdated": false
+  },
+  {
+   "activityNumber": "1000047305",
+   "closingDate": "2026-11-17T13:00:00",
+   "clarificationRequestDeadline": "2026-11-10T13:00:00",
+   "description": "Objective:To develop and test a model for a digital twin of attitude and orbit control system (AOCS) sensors as well as toassess compatibility of this multi-physics model-based digital twin with on-board self-calibration employing datadriven techniques and withthe simplification of ground verification processes of new satellite platforms.Description:Advances in model based engineering and digital twin (DT) development has led to growth in the interest of multiphysic modelling of space systems, i",
+   "eraVersion": 1,
+   "extensionRequestDeadline": "2026-11-10T13:00:00",
+   "firstPublicationDate": "2026-08-25T17:10:43",
+   "id": 193752,
+   "idEra": 25592,
+   "isArchived": false,
+   "isCancelled": false,
+   "isReissued": false,
+   "isToBeReissued": false,
+   "openDate": "2026-10-05T10:18:13",
+   "stageNumber": null,
+   "tanumber": "1-13686",
+   "title": "DIGITAL TWIN OF ATTITUDE AND ORBIT SENSORS - EXPRO+",
+   "countries": [
+    {
+     "id": 7
+    }
+   ],
+   "products": [
+    {
+     "id": 229
+    }
+   ],
+   "technologies": [
+    {
+     "id": 170
+    }
+   ],
+   "status": {
+    "id": 2
+   },
+   "tenderType": {
+    "id": 5
+   },
+   "isFavourite": false,
+   "isNew": false,
+   "isUpdated": false
+  },
+  {
+   "activityNumber": "1000022513",
+   "closingDate": "2019-02-28T13:00:00",
+   "clarificationRequestDeadline": "2019-02-14T13:00:00",
+   "description": "Objective:The objective of the activity is to develop a prototype of a DVB-S2/RCS Next Generation terminal composed of an antenna and a digital modem implementing interference mitigation techniques. The digital modem shall be able to provide channel state information to allow the network control centre to manage possible interference caused by Fixed Services (FS) terminals onto Fixed Frequency System (FSS) terminals and try allocating a different carrier.Targeted Improvements:Potentially doublin",
+   "eraVersion": 1,
+   "extensionRequestDeadline": "2019-02-14T13:00:00",
+   "firstPublicationDate": "2021-01-27T11:36:33",
+   "id": 6687,
+   "idEra": 7473,
+   "isArchived": false,
+   "isCancelled": true,
+   "isReissued": false,
+   "isToBeReissued": false,
+   "openDate": "2018-10-18T00:00:00",
+   "stageNumber": null,
+   "tanumber": "1-9294",
+   "title": "INTERFERENCE RESILIENT VSAT SYSTEM FOR BROADBAND SERVICES (ARTES AT 7A.054)",
+   "countries": [
+    {
+     "id": 1
+    },
+    {
+     "id": 168
+    },
+    {
+     "id": 67
+    },
+    {
+     "id": 62
+    },
+    {
+     "id": 26
+    },
+    {
+     "id": 25
+    },
+    {
+     "id": 24
+    },
+    {
+     "id": 22
+    },
+    {
+     "id": 19
+    },
+    {
+     "id": 17
+    },
+    {
+     "id": 16
+    },
+    {
+     "id": 13
+    },
+    {
+     "id": 12
+    },
+    {
+     "id": 11
+    },
+    {
+     "id": 10
+    },
+    {
+     "id": 9
+    },
+    {
+     "id": 7
+    },
+    {
+     "id": 6
+    },
+    {
+     "id": 5
+    },
+    {
+     "id": 2
+    }
+   ],
+   "products": [
+    {
+     "id": 25
+    }
+   ],
+   "technologies": [
+    {
+     "id": 242
+    }
+   ],
+   "status": {
+    "id": 2
+   },
+   "tenderType": {
+    "id": 5
+   },
+   "isFavourite": false,
+   "isNew": false,
+   "isUpdated": false
+  }
+ ]
+}

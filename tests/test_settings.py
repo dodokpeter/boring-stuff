@@ -58,6 +58,12 @@ EXPECTED_KEYS = {
     "leadsSK.lookbackDays",
     "leadsSK.emptyDraft",
     "leadsSK.time",
+    "leadsESA.keywords",
+    "leadsESA.countries",
+    "leadsESA.minScore",
+    "leadsESA.recipients",
+    "leadsESA.emptyDraft",
+    "leadsESA.time",
 }
 
 
