@@ -138,7 +138,7 @@ def test_the_clipboard_is_closed_when_writing_fails(clipboard):
 
     clipboard.SetClipboardData = broken
 
-    with pytest.raises(clipboard.error):
+    with pytest.raises(OSError, match="Could not put the QR code in the clipboard: failed"):
         qr_clip.copy_image(qr_clip.make_qr("hello"))
     assert clipboard.calls == ["open", "empty", "close"]
 
@@ -184,6 +184,23 @@ def test_qr_of_a_text_too_long_copies_nothing_and_exits_1(monkeypatch, command, 
 
     assert exit_info.value.code == 1 and copied == []
     assert "too long for a QR code" in capsys.readouterr().out
+
+
+def test_qr_with_a_failed_clipboard_write_says_so_and_exits_1(monkeypatch, clipboard, capsys):
+    monkeypatch.setattr(qr_clip, "record_usage", lambda name: None)
+    monkeypatch.setattr(qr_clip, "ensure_allowed", lambda name: None)
+    monkeypatch.setattr(qr_clip.pyperclip, "paste", lambda: "hello")
+
+    def out_of_memory(kind, data):
+        raise clipboard.error(8, "SetClipboardData", "Not enough memory resources are available.")
+
+    clipboard.SetClipboardData = out_of_memory
+
+    with pytest.raises(SystemExit) as exit_info:
+        qr_clip.main()
+
+    assert exit_info.value.code == 1 and clipboard.calls[-1] == "close"
+    assert "Could not put the QR code in the clipboard: Not enough memory" in capsys.readouterr().out
 
 
 def test_qr_with_a_busy_clipboard_exits_1(monkeypatch, command, capsys):

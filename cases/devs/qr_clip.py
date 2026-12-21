@@ -62,7 +62,8 @@ def dib_bytes(image):
 
 def copy_image(image, attempts=CLIPBOARD_ATTEMPTS, wait=CLIPBOARD_WAIT, sleep=time.sleep):
     """Put `image` in the Windows clipboard (CF_DIB), replacing what is
-    there. Raises OSError when the clipboard stays busy."""
+    there. Raises OSError when the clipboard stays busy or can't take the
+    image (the clipboard may then be empty)."""
     import pywintypes
     import win32clipboard
 
@@ -79,6 +80,8 @@ def copy_image(image, attempts=CLIPBOARD_ATTEMPTS, wait=CLIPBOARD_WAIT, sleep=ti
             win32clipboard.EmptyClipboard()
             win32clipboard.SetClipboardData(win32clipboard.CF_DIB, data)
             return
+        except pywintypes.error as error:  # not an OSError: say it the way the callers show errors
+            raise OSError(f"Could not put the QR code in the clipboard: {error.strerror}") from error
         finally:
             win32clipboard.CloseClipboard()
 
