@@ -406,6 +406,10 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `leadsAT` and `leadsSK` no longer stop when the national notice cache
+  can't be saved (issue #174), for example on a full disk or a locked
+  file: the error is logged, and the draft is made with the TED and
+  national tenders that were read. The notices are read again next run.
 - `json-pretty` (and the Text actions palette) no longer changes the data
   (issue #149): numbers are kept as written (`1e400` used to become the
   invalid `Infinity`, `12345678901234567.89` a rounded float), `NaN` and

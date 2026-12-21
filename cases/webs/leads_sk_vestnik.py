@@ -368,5 +368,8 @@ def collect(lookback, cpv, today=None, get=requests.get, log=print):
                 national.expired += 1
             else:
                 national.tenders.append(notice)
-    write_cache(cache, today)
+    try:
+        write_cache(cache, today)
+    except OSError as error:  # a full disk or a locked file never costs the run
+        log(f"The Vestník cache could not be saved ({error}) - the notices will be read again next run.")
     return national

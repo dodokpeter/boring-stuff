@@ -365,6 +365,25 @@ def test_national_tenders_join_the_daily_draft_with_their_source():
     )
 
 
+def test_a_national_cache_that_cannot_be_saved_does_not_stop_the_run(monkeypatch):
+    def full_disk(cache, today):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(leads_at_national, "write_cache", full_disk)
+
+    def read(lookback, cpv, today=None, get=None, log=print):
+        return leads_at_national.collect(3, cpv, today=today, get=national_web(), log=log)
+
+    code, drafts, logs = daily(Ted([ted_notice("1-2026", "Java")]), read)
+
+    assert code == 0
+    assert {(r["Source"], r["Title"]) for r in rows_of(drafts.made[0])} == {
+        ("TED", "Java"),
+        ("AT-national", "Rahmenvertrag ARIS Services"),
+    }
+    assert any(line.startswith("The national cache could not be saved") for line in logs)
+
+
 def test_a_tender_on_ted_and_national_is_shown_once_from_ted():
     by_id = ted_notice("1-2026", "Something else", **{"procedure-identifier": "f-1"})
     by_title = ted_notice("2-2026", "Rahmenvertrag ARIS Services")
