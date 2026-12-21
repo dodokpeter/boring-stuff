@@ -67,6 +67,19 @@ def test_load_config_value_supports_a_nested_key_path(monkeypatch):
     assert user_conf.load_config(None)["wallpaper"]["directory"] == "C:/Pictures"
 
 
+@pytest.mark.parametrize("section", ["cloud:\n", "cloud:\n  # folder: C:/Cloud\n", "cloud: ~\n"])
+def test_load_config_value_asks_when_the_section_is_empty(monkeypatch, section):
+    path = user_conf.create_config_path(None)
+    path.write_text("app: boring-stuff\n" + section, encoding="utf-8")
+    monkeypatch.setattr(user_conf, "ask_string_value", lambda message, default: "C:/Cloud")
+
+    result = user_conf.load_config_value(None, "Cloud folder?", None, "cloud", "folder")
+
+    assert result == "C:/Cloud"
+    assert user_conf.load_config(None)["cloud"]["folder"] == "C:/Cloud"
+    assert user_conf.load_config(None)["app"] == "boring-stuff"
+
+
 def test_load_config_value_nested_returns_existing_without_prompting(monkeypatch):
     user_conf.save_config(None, {"wallpaper": {"directory": "C:/Existing"}})
 

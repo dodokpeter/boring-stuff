@@ -99,7 +99,9 @@ def load_config_value(config_name, message, default, *config_keys, validate=None
     config = load_config(config_name)
     node = config
     for key in config_keys[:-1]:
-        node = node.setdefault(key, {})
+        if not isinstance(node.get(key), dict):
+            node[key] = CommentedMap()  # missing, or a section whose keys are all commented out (None)
+        node = node[key]
     last_key = config_keys[-1]
 
     value = node.get(last_key)
