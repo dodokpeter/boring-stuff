@@ -65,6 +65,33 @@ def test_record_usage_only_appends_while_nothing_is_old(monkeypatch):
     assert [command for command, _ts in stats.read_usage_entries()] == ["clipsave", "background"]
 
 
+def test_a_lock_held_too_long_skips_the_entry_and_does_not_block(monkeypatch):
+    monkeypatch.setattr(stats, "LOCK_SECONDS", 0.2)
+    code = (
+        "import sys, time; from pathlib import Path; from core import stats; "
+        "Path.home = staticmethod(lambda: Path(sys.argv[1]))\n"
+        "with stats.usage_lock():\n"
+        "    Path(sys.argv[2]).touch(); time.sleep(30)"
+    )
+    held = Path.home() / "held"
+    root = Path(__file__).resolve().parent.parent
+    holder = subprocess.Popen([sys.executable, "-c", code, str(Path.home()), str(held)], cwd=root)
+    try:
+        deadline = time.monotonic() + 30
+        while not held.exists():
+            assert time.monotonic() < deadline and holder.poll() is None
+            time.sleep(0.05)
+        started = time.monotonic()
+
+        stats.record_usage("background")  # must not raise or wait for the holder
+
+        assert time.monotonic() - started < 5
+        assert stats.read_usage_entries() == []
+    finally:
+        holder.kill()
+        holder.wait()
+
+
 def test_commands_started_at_once_each_keep_their_entry(tmp_path):
     go = tmp_path / "go"
     code = (

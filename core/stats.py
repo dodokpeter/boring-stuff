@@ -36,31 +36,41 @@ def usage_file_path():
 @contextlib.contextmanager
 def usage_lock():
     """One command at a time writes usage.jsonl. Waits up to LOCK_SECONDS,
-    then raises OSError (the entry is then not recorded)."""
+    then raises OSError (the entry is then not recorded) - on every
+    platform, so a stopped command holding the lock never blocks the others."""
     fd = os.open(usage_file_path().with_name(LOCK_FILE_NAME), os.O_RDWR | os.O_CREAT, 0o644)
     try:
         if sys.platform == "win32":
             import msvcrt
 
-            deadline = time.monotonic() + LOCK_SECONDS
-            while True:
-                try:
-                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-                    break
-                except OSError:
-                    if time.monotonic() > deadline:
-                        raise
-                    time.sleep(0.01)  # LK_LOCK would wait a whole second between tries
-            try:
-                yield
-            finally:
+            def try_lock():
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
+            def unlock():
                 os.lseek(fd, 0, os.SEEK_SET)
                 msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
 
-            fcntl.flock(fd, fcntl.LOCK_EX)
+            def try_lock():
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            def unlock():
+                fcntl.flock(fd, fcntl.LOCK_UN)
+
+        deadline = time.monotonic() + LOCK_SECONDS
+        while True:
+            try:
+                try_lock()
+                break
+            except OSError:  # held by another command (BlockingIOError is one)
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.01)  # msvcrt's LK_LOCK would wait a whole second between tries
+        try:
             yield
+        finally:
+            unlock()
     finally:
         os.close(fd)
 
