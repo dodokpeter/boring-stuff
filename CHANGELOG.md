@@ -409,7 +409,9 @@ not backfilled here.
 - Fixes from a repo review (issue #154):
   - `clipsave` no longer zips a folder into itself when the copied folder
     holds Downloads (your home folder, say): the archive is left out, so
-    it no longer grows until the disk is full.
+    it no longer grows until the disk is full. Files it can't read (in
+    use, such as NTUSER.DAT) are left out and listed; if the archive
+    can't be written, the partial one is deleted.
   - `background` picks only picture files (never `desktop.ini`,
     `Thumbs.db` or a subfolder), changes nothing when the folder has no
     pictures, and exits 1 when Windows refuses the wallpaper.

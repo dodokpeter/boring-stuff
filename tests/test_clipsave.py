@@ -107,6 +107,51 @@ def test_a_folder_holding_downloads_is_zipped_without_the_archive_itself(tmp_pat
     assert archive.stat().st_size < 10_000
 
 
+def test_a_file_that_cannot_be_read_is_left_out_and_listed(tmp_path, monkeypatch, isolated_downloads, capsys):
+    import zipfile
+
+    folder = tmp_path / "home"
+    folder.mkdir()
+    (folder / "a.txt").write_text("a", encoding="utf-8")
+    (folder / "NTUSER.DAT").write_text("locked", encoding="utf-8")
+    real_open = open
+
+    def locked_open(path, *args, **kwargs):
+        if str(path).endswith("NTUSER.DAT"):
+            raise PermissionError(13, "The process cannot access the file", str(path))
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr("builtins.open", locked_open)
+    monkeypatch.setattr(clipsave.ImageGrab, "grabclipboard", lambda: [str(folder)])
+
+    clipsave.main()
+
+    monkeypatch.undo()
+    with zipfile.ZipFile(isolated_downloads / "2026-08-28 09-45-50 home.zip") as zf:
+        assert zf.namelist() == ["home/a.txt"] and zf.testzip() is None
+    out = capsys.readouterr().out
+    assert "Left out 1 that could not be read" in out and "NTUSER.DAT" in out
+
+
+def test_an_archive_that_cannot_be_written_is_deleted(tmp_path, monkeypatch, isolated_downloads, capsys):
+    folder = tmp_path / "project"
+    folder.mkdir()
+    (folder / "a.txt").write_text("a", encoding="utf-8")
+
+    def full_disk(self, *args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(clipsave.zipfile.ZipFile, "write", full_disk)
+    monkeypatch.setattr(clipsave.ImageGrab, "grabclipboard", lambda: [str(folder)])
+    monkeypatch.setattr(clipsave, "get_clipboard_text", lambda: None)
+
+    with pytest.raises(SystemExit):
+        clipsave.main()  # nothing saved
+
+    assert list(isolated_downloads.glob("*.zip")) == []
+    assert "Could not zip" in capsys.readouterr().out
+
+
 def test_copies_multiple_files_and_folders_from_clipboard(tmp_path, monkeypatch, isolated_downloads):
     file_source = tmp_path / "report.pdf"
     file_source.write_text("pdf-ish content", encoding="utf-8")
