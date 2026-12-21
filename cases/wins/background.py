@@ -100,6 +100,8 @@ def set_wallpaper_fit_style():
 
 
 def apply_wallpaper(path):
+    """Set `path` as the wallpaper. Returns False (and prints why) when
+    Windows refuses it."""
     sys_parameters_info = get_sys_parameters_info()
     result = sys_parameters_info(SPI_SETDESKWALLPAPER, 0, path, 3)
 
@@ -108,6 +110,8 @@ def apply_wallpaper(path):
     # unless there is an error (like when the specified file doesn't exist).
     if not result:
         print(ctypes.WinError())
+        return False
+    return True
 
 
 def set_solid_color_background(rgb):
@@ -116,19 +120,38 @@ def set_solid_color_background(rgb):
     Image.new("RGB", (32, 32), rgb).save(BACKGROUND_COLOR_IMAGE, "BMP")
 
     set_wallpaper_style(WALLPAPER_STYLE_FILL)
-    apply_wallpaper(str(BACKGROUND_COLOR_IMAGE))
+    return apply_wallpaper(str(BACKGROUND_COLOR_IMAGE))
 
 
 WALLPAPER_DIRECTORY = setting("wallpaper.directory")
 validate_wallpaper_directory = check_folder_with_files  # see core/configuration/settings.py
 
 
+# Picture types Windows can show as a wallpaper.
+PICTURE_SUFFIXES = {".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".bmp", ".dib", ".gif", ".tif", ".tiff", ".webp"}
+
+
+def pictures_in(directory):
+    """The picture files directly in `directory` - never desktop.ini,
+    Thumbs.db or a subfolder."""
+    return sorted(
+        entry.path
+        for entry in os.scandir(directory)
+        if entry.is_file() and os.path.splitext(entry.name)[1].lower() in PICTURE_SUFFIXES
+    )
+
+
 def set_random_picture_background(directory):
-    wallpaper_path = os.path.join(directory, random.choice(os.listdir(directory)))
+    """Returns False when there is no picture or Windows refuses it."""
+    pictures = pictures_in(directory)
+    if not pictures:
+        print(f"No pictures in {directory} - add some ({', '.join(sorted(PICTURE_SUFFIXES))}).")
+        return False
+    wallpaper_path = random.choice(pictures)
     print(wallpaper_path)
 
     set_wallpaper_fit_style()
-    apply_wallpaper(wallpaper_path)
+    return apply_wallpaper(wallpaper_path)
 
 
 def main(argv=None):
@@ -155,7 +178,8 @@ def main(argv=None):
                 f"({', '.join(sorted(COLOR_PALETTE))}) or a CSS3/X11 color name"
             )
         print(color_input.lower())
-        set_solid_color_background(rgb)
+        if not set_solid_color_background(rgb):
+            sys.exit(1)
         return
 
     try:
@@ -170,7 +194,8 @@ def main(argv=None):
         print(e)
         sys.exit(1)
 
-    set_random_picture_background(directory)
+    if not set_random_picture_background(directory):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

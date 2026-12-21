@@ -105,14 +105,31 @@ def test_main_requests_correct_config_key_per_flag(tmp_path, monkeypatch):
     assert requested_keys == [("output", "output")]
 
 
-def test_main_requires_exactly_one_destination_flag(tmp_path):
-    with pytest.raises(SystemExit):
+@pytest.fixture
+def no_cloud_folder(monkeypatch):
+    """A wrong command line never gets as far as the cloud folder (on a
+    machine with cloud.folder set, it would move the test's files there)."""
+
+    def called():
+        raise AssertionError("load_cloud_folder must not be called")
+
+    monkeypatch.setattr(move_to, "load_cloud_folder", called)
+
+
+def test_main_requires_exactly_one_destination_flag(tmp_path, no_cloud_folder, capsys):
+    with pytest.raises(SystemExit) as exit_info:
         move_to.main([str(tmp_path)])  # neither -s nor -o
 
+    assert exit_info.value.code == 2
+    assert "one of the arguments -s" in capsys.readouterr().err
 
-def test_main_rejects_both_destination_flags(tmp_path):
-    with pytest.raises(SystemExit):
+
+def test_main_rejects_both_destination_flags(tmp_path, no_cloud_folder, capsys):
+    with pytest.raises(SystemExit) as exit_info:
         move_to.main(["-s", "-o", str(tmp_path)])
+
+    assert exit_info.value.code == 2
+    assert "not allowed with argument" in capsys.readouterr().err
 
 
 def test_main_exits_cleanly_when_source_does_not_exist(tmp_path, monkeypatch, capsys):

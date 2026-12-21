@@ -198,3 +198,49 @@ def test_multi_word_color_argument_resolves_via_css3_x11(tmp_path, monkeypatch, 
         assert img.convert("RGB").getpixel((0, 0)) == (173, 216, 230)
 
     assert "light blue" in capsys.readouterr().out
+
+
+def test_only_pictures_are_picked_never_desktop_ini_or_a_folder(tmp_path, monkeypatch, fake_spi):
+    directory = tmp_path / "wallpapers"
+    (directory / "sub.jpg").mkdir(parents=True)
+    for name in ("desktop.ini", "Thumbs.db", "notes.txt", "photo.JPG"):
+        (directory / name).write_bytes(b"")
+    monkeypatch.setattr(background, "load_config_value", lambda *args, **kwargs: str(directory))
+    monkeypatch.setattr(background, "set_wallpaper_fit_style", lambda: None)
+    offered = []
+    monkeypatch.setattr(background.random, "choice", lambda seq: offered.append(list(seq)) or seq[0])
+
+    background.main([])
+
+    assert [Path(p).name for p in offered[0]] == ["photo.JPG"]
+    assert Path(fake_spi[0][2]) == directory / "photo.JPG"
+
+
+def test_a_folder_without_pictures_changes_nothing_and_exits_1(tmp_path, monkeypatch, fake_spi, capsys):
+    directory = tmp_path / "wallpapers"
+    directory.mkdir()
+    (directory / "desktop.ini").write_bytes(b"")
+    monkeypatch.setattr(background, "load_config_value", lambda *args, **kwargs: str(directory))
+    styles = []
+    monkeypatch.setattr(background, "set_wallpaper_fit_style", lambda: styles.append(True))
+
+    with pytest.raises(SystemExit) as exit_info:
+        background.main([])
+
+    assert exit_info.value.code == 1
+    assert styles == [] and fake_spi == []  # the wallpaper style is left alone too
+    assert "No pictures in" in capsys.readouterr().out
+
+
+def test_a_wallpaper_windows_refuses_exits_1(tmp_path, monkeypatch):
+    directory = tmp_path / "wallpapers"
+    directory.mkdir()
+    (directory / "one.jpg").write_bytes(b"")
+    monkeypatch.setattr(background, "load_config_value", lambda *args, **kwargs: str(directory))
+    monkeypatch.setattr(background, "set_wallpaper_fit_style", lambda: None)
+    monkeypatch.setattr(background, "get_sys_parameters_info", lambda: lambda *args: 0)
+
+    with pytest.raises(SystemExit) as exit_info:
+        background.main([])
+
+    assert exit_info.value.code == 1

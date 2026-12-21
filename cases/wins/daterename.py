@@ -54,15 +54,17 @@ def load_format():
 
 
 def has_date_prefix(name, date_format):
-    """True if `name` already starts with "<date in date_format>_"."""
-    length = len(datetime(2000, 1, 1).strftime(date_format))
-    if name[length : length + 1] != "_":
-        return False
-    try:
-        datetime.strptime(name[:length], date_format)
-    except ValueError:
-        return False
-    return True
+    """True if `name` already starts with "<date in date_format>_". Each
+    "_" is tried, because a date's length can vary ("%d %B %Y": "05 May
+    2026" is shorter than "05 September 2026")."""
+    position = name.find("_")
+    while position > 0:
+        try:
+            datetime.strptime(name[:position], date_format)
+            return True
+        except ValueError:
+            position = name.find("_", position + 1)
+    return False
 
 
 def modified_time(path):

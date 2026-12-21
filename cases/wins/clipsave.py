@@ -8,8 +8,10 @@
 #
 # clipsave
 
+import os
 import shutil
 import sys
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -38,6 +40,24 @@ def get_clipboard_text():
         root.destroy()
 
 
+def zip_folder(source, archive):
+    """Zip `source` into `archive` as "<folder name>/...". The archive is
+    never added to itself: a copied folder can hold Downloads (your home
+    folder, say), and shutil.make_archive would then zip the growing
+    archive into itself until the disk is full."""
+    skip = os.path.normcase(os.path.abspath(archive))
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zf:
+        for folder, dirs, files in os.walk(source):
+            dirs.sort()
+            relative = Path(source.name) / Path(folder).relative_to(source)
+            if folder != str(source):
+                zf.write(folder, relative.as_posix())
+            for name in sorted(files):
+                path = os.path.join(folder, name)
+                if os.path.normcase(os.path.abspath(path)) != skip:
+                    zf.write(path, (relative / name).as_posix())
+
+
 def save_clipboard_files(paths, downloads, timestamp):
     saved_any = False
     for raw_path in paths:
@@ -47,11 +67,8 @@ def save_clipboard_files(paths, downloads, timestamp):
             continue
 
         if source.is_dir():
-            target_zip = unique_path(downloads / f"{timestamp} {source.name}.zip")
-            archive_base = target_zip.with_suffix("")
-            archive_path = Path(
-                shutil.make_archive(str(archive_base), "zip", root_dir=source.parent, base_dir=source.name)
-            )
+            archive_path = unique_path(downloads / f"{timestamp} {source.name}.zip")
+            zip_folder(source, archive_path)
             report_saved("Zipped folder", archive_path)
         else:
             dest = unique_path(downloads / f"{timestamp} {source.name}")

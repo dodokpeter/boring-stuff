@@ -164,6 +164,20 @@ def test_has_date_prefix():
     assert not daterename.has_date_prefix("IMG_4821.jpg", fmt)
 
 
+@pytest.mark.parametrize("day", [datetime(2026, 5, 5), datetime(2026, 9, 26)])
+def test_a_variable_width_format_is_not_prefixed_twice(tmp_path, day):
+    fmt = "%d %B %Y"  # "05 May 2026" is shorter than "26 September 2026"
+    photo = tmp_path / "x.jpg"
+    photo.write_bytes(b"")
+    os.utime(photo, (day.timestamp(), day.timestamp()))
+
+    daterename.rename_files([photo], daterename.SOURCE_MODIFIED, fmt)
+    [once] = list(tmp_path.iterdir())
+    daterename.rename_files([once], daterename.SOURCE_MODIFIED, fmt)
+
+    assert [p.name for p in tmp_path.iterdir()] == [f"{day.strftime(fmt)}_x.jpg"]
+
+
 def test_name_collision_gets_a_numeric_suffix_and_never_overwrites(tmp_path):
     make_text_file(tmp_path, "a.txt", "new")
     existing = tmp_path / f"{MTIME_PREFIX}a.txt"
