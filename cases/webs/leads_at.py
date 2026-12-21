@@ -41,9 +41,10 @@
 # leadsSK (issue #168, leads_sk.py) is this same code for Slovakia: a
 # Country names what differs - TED's country code, the capital marked in
 # the draft (Bratislava), the second text language, the subject, the file
-# names and the settings (leadsSK.*). It has its own draft, state, log and
-# daily task, but no national notices or award report; the Claude model,
-# go/no-go, skills matrix and the monthly AI cost cap are leadsAT's, shared.
+# names and the settings (leadsSK.*). It has its own draft, state, log,
+# daily task, national notices (the Vestník, leads_sk_vestnik.py, issue
+# #169) and award report; the Claude model, go/no-go, skills matrix and the
+# monthly AI cost cap are leadsAT's, shared.
 
 import argparse
 import csv
@@ -80,7 +81,6 @@ SEEN_NAME = "leadsAT-seen.json"
 SEEN_DAYS = 365  # a remembered tender is forgotten after a year
 LOG_NAME = "leadsAT.log"
 LAST_RUN_NAME = "leadsAT-last-run.txt"
-AWARDS_LAST_RUN_NAME = "leadsAT-awards-last-run.txt"
 DRAFTED_NOT_REMEMBERED = 2  # exit code: the draft exists, so today's run is done all the same
 
 FIELDS = [
@@ -146,7 +146,7 @@ class Country:
     capital: str  # "Vienna": marked in the draft
     capital_nuts: tuple  # ("AT13", "AT130"): its NUTS region and sub-region
     language: str  # TED's text language after English: "deu"
-    national: bool = False  # national notices (data.gv.at) and the weekly award report
+    national: str = ""  # where its national notices come from ("data.gv.at"); "": none, and no award report
 
     @property
     def command(self):
@@ -160,8 +160,8 @@ class Country:
         return config_directory() / f"{self.command}{suffix}"
 
 
-AT = Country("AT", "Austrian", "AUT", "Vienna", VIENNA_NUTS, "deu", national=True)
-SK = Country("SK", "Slovak", "SVK", "Bratislava", ("SK01", "SK010"), "slk")
+AT = Country("AT", "Austrian", "AUT", "Vienna", VIENNA_NUTS, "deu", national="data.gv.at")
+SK = Country("SK", "Slovak", "SVK", "Bratislava", ("SK01", "SK010"), "slk", national="the Vestník (ÚVO)")
 
 
 class SearchError(Exception):
@@ -233,11 +233,11 @@ def empty_draft(country=AT):
 
 
 def sources(country=AT):
-    """{"ted", "national"}, as leadsAT.sources names them; TED only for a
-    country without national notices."""
+    """{"ted", "national"}, as leadsAT.sources (leadsSK.sources) names them;
+    TED only for a country without national notices."""
     if not country.national:
         return {"ted"}
-    return {word for word in re.split(r"[\s,;]+", str(saved_value("leadsAT.sources") or "").lower()) if word}
+    return {word for word in re.split(r"[\s,;]+", str(country.setting("sources") or "").lower()) if word}
 
 
 def gonogo_score():
@@ -410,8 +410,8 @@ def to_tender(notice, country=AT):
     )
 
 
-def national_tender(notice):
-    """A national eForms call for tenders (leads_at_eforms.parse) as a Tender."""
+def national_tender(notice, country=AT):
+    """A national call for tenders (leads_at_eforms.parse, leads_sk_vestnik.parse_form) as a Tender."""
     return Tender(
         number=notice["id"],
         title=notice["title"],
@@ -424,11 +424,12 @@ def national_tender(notice):
         procedure=PROCEDURES.get(notice["procedure"], notice["procedure"]),
         published=notice["issued"],
         description=notice["description"],
-        source="AT-national",
+        source=f"{country.code}-national",
         url=notice["link"] or notice.get("source_url", ""),
         documents_url=notice["link"],
         procedure_id=notice["folder"],
-        notice_id=notice["id"],
+        notice_id=notice.get("notice_id") or notice["id"],
+        capital_nuts=country.capital_nuts,
     )
 
 
@@ -732,22 +733,31 @@ def run(
             add(tender)
         log(f"TED: {len(notices)} {'notice' if len(notices) == 1 else 'notices'} found, {len(tenders)} new.")
     if "national" in wanted:
-        national = national_notices(lookback, today, collect, get, log)
+        national = national_notices(lookback, today, collect, get, log, country)
         if national is not None:
             # against every TED notice found, not only the new ones: one drafted
             # earlier from TED must not come back from its national copy
-            fresh = not_on_ted([national_tender(n) for n in national.tenders], ted)
+            fresh = not_on_ted([national_tender(n, country) for n in national.tenders], ted)
             before = len(tenders)
             for tender in fresh:
                 add(tender)
+            expired, left = getattr(national, "expired", 0), getattr(national, "on_ted", 0)
             log(
                 f"National: {national.sources - national.failed_sources} of {national.sources} sources read, "
                 f"{len(national.tenders)} calls for tenders ({len(national.tenders) - len(fresh)} also on TED), "
-                f"{len(tenders) - before} new; {len(national.awards)} results."
+                f"{len(tenders) - before} new"
+                + (f", {expired} left out: their deadline had passed" if expired else "")
+                + (f", {left} above-threshold left to TED" if left else "")
+                + f"; {len(national.awards)} results."
             )
             if not dry_run:
+                source = f"{country.code}-national"
                 try:
-                    leads_at_awards.keep([a for n in national.awards for a in leads_at_awards.from_national(n)], today)
+                    leads_at_awards.keep(
+                        [a for n in national.awards for a in leads_at_awards.from_national(n, source)],
+                        today,
+                        country.code,
+                    )
                 except OSError as error:
                     log(f"National results could not be kept for the award report: {error}")
     tenders = ordered(tenders)
@@ -812,29 +822,38 @@ def default_ask(today):
     return leads_at_ai.make_ask(ai_cap(), today)
 
 
-def national_notices(lookback, today, collect, get, log):
-    """leads_at_national's result, or None when data.gv.at can't be searched
-    (logged; the TED part of the digest is made all the same)."""
+def national_collector(country):
+    """The national reader of `country`: data.gv.at (AT) or the Vestník (SK)."""
+    if country.code == "SK":
+        from cases.webs import leads_sk_vestnik
+
+        return leads_sk_vestnik.collect
     from cases.webs import leads_at_national
 
-    collect = collect or leads_at_national.collect
+    return leads_at_national.collect
+
+
+def national_notices(lookback, today, collect, get, log, country=AT):
+    """The national reader's result, or None when its catalogue can't be
+    searched (logged; the TED part of the digest is made all the same)."""
+    collect = collect or national_collector(country)
     try:
-        return collect(lookback, cpv_codes(), today=today, get=get, log=log)
+        return collect(lookback, cpv_codes(country), today=today, get=get, log=log)
     except (requests.RequestException, ValueError) as error:
-        log(f"National sources skipped - data.gv.at could not be searched: {error}")
+        log(f"National sources skipped - {country.national} could not be searched: {error}")
         return None
 
 
-def run_awards(today=None, dry_run=False, post=requests.post, sleep=time.sleep, draft=None, log=print):
+def run_awards(today=None, dry_run=False, post=requests.post, sleep=time.sleep, draft=None, log=print, country=AT):
     """The weekly award report as an Outlook draft. Returns the exit code."""
     today = today or date.today()
     draft = draft or draft_with_outlook
-    wanted = sources()
+    wanted = sources(country)
     awards = []
     if "ted" in wanted:
         try:
             notices = search(
-                leads_at_awards.query(cpv_codes()),
+                leads_at_awards.query(cpv_codes(country), country.ted),
                 post=post,
                 sleep=sleep,
                 log=log,
@@ -845,14 +864,14 @@ def run_awards(today=None, dry_run=False, post=requests.post, sleep=time.sleep, 
             log(f"ERROR: {error} - no award report was made.")
             return 1
         for notice in notices:
-            awards += leads_at_awards.from_ted(notice, in_language, NOTICE_URL)
+            awards += leads_at_awards.from_ted(notice, in_language, NOTICE_URL, country.language)
         log(f"Awards: {len(notices)} TED result notices in the last 12 months.")
     if "national" in wanted:
-        national = leads_at_awards.read_store()
+        national = leads_at_awards.read_store(country.code)
         log(f"Awards: {len(national)} national results collected by the daily runs.")
         awards += national
     rows = leads_at_awards.top_winners(awards, today)
-    title = leads_at_awards.subject(today)
+    title = leads_at_awards.subject(today, country.code)
     if dry_run:
         log(leads_at_awards.render_text(rows) or "No awards found.")
         log("Dry run: no award draft made.")
@@ -861,12 +880,13 @@ def run_awards(today=None, dry_run=False, post=requests.post, sleep=time.sleep, 
         log("No awards found - no award report.")
         return 0
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        top = Path(folder) / f"awards-AT-top-{today.isoformat()}.csv"
-        every = Path(folder) / f"awards-AT-all-{today.isoformat()}.csv"
+        top = Path(folder) / f"awards-{country.code}-top-{today.isoformat()}.csv"
+        every = Path(folder) / f"awards-{country.code}-all-{today.isoformat()}.csv"
         try:
             top.write_text(leads_at_awards.render_top_csv(rows, cell), encoding="utf-8", newline="")
             every.write_text(leads_at_awards.render_all_csv(awards, cell), encoding="utf-8", newline="")
-            draft(recipients(), title, leads_at_awards.render_html(rows, awards, today), [top, every])
+            body = leads_at_awards.render_html(rows, awards, today, country.code, country.adjective)
+            draft(recipients(country), title, body, [top, every])
         except Exception as error:  # noqa: BLE001 - Outlook missing, closed, ...
             log(f"ERROR: the award draft could not be made in Outlook: {error}")
             return 1
@@ -918,10 +938,10 @@ def scheduled_run(now=None, log=None, awards=None, country=AT, **kwargs):
         code = run(today=now.date(), log=log, country=country, **kwargs)
         if code in (0, DRAFTED_NOT_REMEMBERED):
             write_marker(last_run_path(country), now.date())
-    if country.national and awards_due(now):
-        report = (awards or run_awards)(today=now.date(), log=log)
+    if country.national and awards_due(now, country):
+        report = (awards or run_awards)(today=now.date(), log=log, country=country)
         if report == 0:
-            write_marker(awards_last_run_path(), now.date())
+            write_marker(awards_last_run_path(country), now.date())
         code = code or report
     return code
 
@@ -931,24 +951,24 @@ def write_marker(path, day_):
     path.write_text(day_.isoformat() + "\n", encoding="utf-8")
 
 
-def awards_last_run_path():
-    return config_directory() / AWARDS_LAST_RUN_NAME
+def awards_last_run_path(country=AT):
+    return country.path("-awards-last-run.txt")
 
 
-def awards_due(now):
-    """On or after leadsAT.awardsDay, once in each week (Monday to Sunday),
-    and not before leadsAT.time."""
-    chosen = str(saved_value("leadsAT.awardsDay") or "off").strip().lower()
+def awards_due(now, country=AT):
+    """On or after leadsAT.awardsDay (leadsSK.awardsDay), once in each week
+    (Monday to Sunday), and not before leadsAT.time (leadsSK.time)."""
+    chosen = str(country.setting("awardsDay") or "off").strip().lower()
     if chosen not in leads_at_awards.WEEKDAYS:
         return False
     try:
-        start = day_time.fromisoformat(saved_value("leadsAT.time"))
+        start = day_time.fromisoformat(country.setting("time"))
     except (TypeError, ValueError):
         start = day_time(0)
     if now.weekday() < leads_at_awards.WEEKDAYS.index(chosen) or now.time() < start:
         return False
     try:
-        last = date.fromisoformat(awards_last_run_path().read_text(encoding="utf-8").strip())
+        last = date.fromisoformat(awards_last_run_path(country).read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return True
     return last.isocalendar()[:2] != now.date().isocalendar()[:2]
@@ -980,8 +1000,8 @@ def status(country=AT):
     print(f"Skills:     {leads_at_gonogo.skills_path()}{'' if leads_at_gonogo.read_skills() else ' (missing)'}")
     print(f"AI cost:    {leads_at_ai.spent(month):.2f} of {ai_cap()} USD this month")
     if country.national:
-        kept = len(leads_at_awards.read_store())
-        print(f"Awards:     {saved_value('leadsAT.awardsDay')} ({kept} national results kept)")
+        kept = len(leads_at_awards.read_store(country.code))
+        print(f"Awards:     {country.setting('awardsDay')} ({kept} national results kept)")
     if sys.platform == "win32":
         from cases.webs import leads_at_schedule
 
@@ -995,7 +1015,7 @@ def main(argv=None):
 def command(argv, country, check):
     """The leadsAT / leadsSK command line; `check` is the command's own
     ensure_allowed (not called for the daily task's --run)."""
-    what = "TED and data.gv.at" if country.national else "TED"
+    what = f"TED and {country.national}" if country.national else "TED"
     parser = argparse.ArgumentParser(
         prog=country.command,
         description=f"New {country.adjective} IT tenders from {what}, as an Outlook draft with a CSV attached",
@@ -1026,7 +1046,7 @@ def command(argv, country, check):
         print(f"{country.command} makes the draft in Outlook, which needs Windows - use --dry-run elsewhere.")
         sys.exit(1)
     if getattr(args, "awards", False):
-        sys.exit(run_awards(dry_run=args.dry_run))
+        sys.exit(run_awards(dry_run=args.dry_run, country=country))
     sys.exit(run(lookback=args.lookback, dry_run=args.dry_run, summaries=not args.no_summary, country=country))
 
 

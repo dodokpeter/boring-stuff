@@ -775,6 +775,27 @@ LEADS_SK_SETTINGS = (
         choices=("off", "on"),
     ),
     Setting(
+        "leadsSK.sources",
+        TEXT,
+        "ted national",
+        "SK tender sources",
+        "Where leadsSK looks for tenders: ted (EU-wide TED notices) and national (Slovak notices from the "
+        "Vestník verejného obstarávania, open data on data.slovensko.sk), separated by spaces.",
+        ("leadsSK",),
+        check_lead_sources,
+    ),
+    Setting(
+        "leadsSK.awardsDay",
+        CHOICE_OR_TEXT,
+        "monday",
+        "SK award report day",
+        "The weekday of the weekly 'Summary awards for SK' draft (top winners of the last 12 months), made by "
+        "the first daily run on or after that day each week; off: no report.",
+        ("leadsSK",),
+        check_weekday_or_off,
+        choices=("off", *WEEKDAYS),
+    ),
+    Setting(
         "leadsSK.time",
         TIME,
         "08:05:00",

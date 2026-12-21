@@ -83,6 +83,13 @@ not backfilled here.
 
 ### Added
 
+- `leadsSK` national notices and award report (issue #169): calls for
+  tenders from the Vestník verejného obstarávania (ÚVO's open data on
+  data.slovensko.sk) join the SK draft - below-threshold ones TED
+  doesn't have; a notice also on TED is shown once. A weekly draft
+  "Summary awards for SK YYYY-MM-DD" lists the top winners of Slovak IT
+  contracts (TED and Vestník results) with two CSVs, as for AT. New
+  settings `leadsSK.sources` and `leadsSK.awardsDay`; `leadsSK --awards`.
 - `leadsESA` (issue #170): open ESA tenders and calls for proposals from
   esa-star Publication (no login) as their own Outlook draft "Summary
   leads for ESA YYYY-MM-DD" with a CSV - open to AT/SK (configurable),

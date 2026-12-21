@@ -1,6 +1,7 @@
 # leadsSK (issue #168): Slovak IT tenders from TED in their own Outlook
-# draft - the leadsAT code with Country SK. No test reads the network or
-# calls Claude.
+# draft - the leadsAT code with Country SK. Its national notices and award
+# report (issue #169) are tested in test_leads_sk_vestnik.py. No test reads
+# the network or calls Claude.
 
 import csv
 import io
@@ -8,7 +9,7 @@ from datetime import date, datetime
 
 import pytest
 
-from cases.webs import leads_at, leads_at_ai, leads_at_national, leads_at_schedule, leads_sk
+from cases.webs import leads_at, leads_at_ai, leads_at_national, leads_at_schedule, leads_sk, leads_sk_vestnik
 from tests.test_leads_at import Drafts, FakeTed, no_claude, page
 
 TODAY = date(2026, 12, 19)
@@ -17,11 +18,17 @@ SK = leads_at.SK
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
-    def no_national(*args, **kwargs):
-        raise AssertionError("leadsSK reads no national notices")
+    """No Vestník here (an empty one), never data.gv.at, and the weekly
+    award report only recorded."""
+    reports = []
 
-    monkeypatch.setattr(leads_at_national, "collect", no_national)
-    monkeypatch.setattr(leads_at, "run_awards", lambda **kwargs: pytest.fail("leadsSK makes no award report"))
+    def no_austria(*args, **kwargs):
+        raise AssertionError("leadsSK reads no Austrian national notices")
+
+    monkeypatch.setattr(leads_at_national, "collect", no_austria)
+    monkeypatch.setattr(leads_sk_vestnik, "collect", lambda *args, **kwargs: leads_sk_vestnik.National())
+    monkeypatch.setattr(leads_at, "run_awards", lambda **kwargs: reports.append(kwargs) or 0)
+    return reports
 
 
 @pytest.fixture
@@ -84,7 +91,7 @@ def test_a_slovak_tender_is_scored_marked_bratislava_and_drafted_on_its_own():
     [draft] = drafts.made
     assert draft["subject"] == "Summary leads for SK 2026-12-19" and draft["name"] == "leads-SK-2026-12-19.csv"
     assert "<b>(Bratislava)</b>" in draft["body"] and "(Vienna)" not in draft["body"]
-    assert "(TED)" in draft["body"] and "national" not in draft["body"]
+    assert "TED and Slovak national notices" in draft["body"] and "AT-national" not in draft["body"]
     assert "<b>Keywords</b>" in draft["body"] and "softvér" in draft["body"]
     first, second = rows(draft)
     assert (first["Bratislava"], first["Publication number"], first["Score"]) == ("yes", "100-2026", "3")
@@ -136,7 +143,7 @@ def test_a_failed_sk_search_makes_no_draft_and_leaves_at_alone():
     assert not leads_at.seen_path(SK).exists() and not leads_at.seen_path().exists()
 
 
-def test_the_scheduled_sk_run_has_its_own_marker_and_log(monkeypatch):
+def test_the_scheduled_sk_run_has_its_own_marker_and_log(monkeypatch, offline):
     calls = []
     monkeypatch.setattr(leads_at, "run", lambda **kwargs: calls.append(kwargs["country"]) or 0)
 
@@ -144,6 +151,9 @@ def test_the_scheduled_sk_run_has_its_own_marker_and_log(monkeypatch):
     leads_at.scheduled_run(now=datetime(2026, 12, 19, 10, 0), country=SK)
 
     assert calls == [SK]
+    assert [report["country"] for report in offline] == [SK]  # the week's award report, once
+    assert leads_at.awards_last_run_path(SK).name == "leadsSK-awards-last-run.txt"
+    assert not leads_at.awards_last_run_path().exists()
     assert leads_at.last_run_path(SK).name == "leadsSK-last-run.txt"
     assert not leads_at.last_run_path().exists()  # leadsAT's day is still to come
     leads_at.log_to_file("hello", SK)
@@ -180,8 +190,10 @@ def test_the_command_runs_leads_at_as_sk(monkeypatch):
     assert calls == [{"lookback": 30, "dry_run": True, "summaries": True, "country": SK}]
 
 
-def test_leads_sk_has_no_award_report(capsys):
-    with pytest.raises(SystemExit):
-        leads_sk.main(["--awards"])
+def test_leads_sk_awards_makes_the_sk_award_report(monkeypatch, offline):
+    monkeypatch.setattr(leads_at.sys, "platform", "win32")
 
-    assert "unrecognized arguments: --awards" in capsys.readouterr().err
+    with pytest.raises(SystemExit):
+        leads_sk.main(["--awards", "--dry-run"])
+
+    assert offline == [{"dry_run": True, "country": SK}]
