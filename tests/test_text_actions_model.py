@@ -13,11 +13,24 @@ def names(actions):
 
 
 def test_typing_filters_by_every_word_in_title_or_name():
-    assert names(palette().matching("")) == ["b64d", "b64e", "json-pretty", "json-minify"]
+    assert names(palette().matching("")) == ["b64d", "b64e", "qr", "json-pretty", "json-minify"]
     assert names(palette().matching("json")) == ["json-pretty", "json-minify"]
     assert names(palette().matching("MIN js")) == ["json-minify"]
     assert names(palette().matching("b64d")) == ["b64d"]
     assert palette().matching("nothing like it") == []
+
+
+def test_an_image_result_is_carried_to_the_preview():
+    image = object()
+    action = TextAction("pic", "Picture", "pic", lambda text: Result("", image=image))
+    preview = Palette("abc", [action]).preview(action)
+    assert preview.image is image and preview.text == "" and preview.error is None
+
+
+def test_the_qr_preview_is_an_image():
+    pal = palette("https://example.com")
+    [qr] = pal.matching("qr")
+    assert pal.preview(qr).image.size[0] > 200
 
 
 def test_no_text_means_no_actions():

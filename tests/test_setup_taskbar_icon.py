@@ -271,6 +271,14 @@ def test_the_jump_list_gets_the_titles_with_hotkeys(monkeypatch, isolated_paths)
     assert "Encode base64 (b64e)" in titles
 
 
+def test_the_qr_command_comes_right_after_encode_base64():
+    titles = [title for title, _target, _tip in setup_taskbar_icon.TASKS]
+    assert titles[titles.index("Encode base64 (b64e)") + 1] == "QR code from clipboard (qr)"
+    assert ("QR code from clipboard (qr)", "run_qr.bat", "qr") in setup_taskbar_icon.TASKS
+    assert any(w.file_name == "run_qr.bat" and w.command == "qr" for w in setup_taskbar_icon.WRAPPERS)
+    assert "qr" in setup_taskbar_icon.needed_commands()
+
+
 # --- last week's top commands at the bottom (issue #53) ---
 
 GUI = {"boring-admin", "text-actions", "translate"}

@@ -57,4 +57,15 @@ def test_invalid_json_is_an_error_with_the_explanation():
 def test_an_action_of_a_switched_off_command_is_not_available(monkeypatch):
     monkeypatch.setattr(policy, "disabled_commands", lambda: {"json-pretty"})
     names = [action.name for action in text_actions.available_actions()]
-    assert names == ["b64d", "b64e"]
+    assert names == ["b64d", "b64e", "qr"]
+
+
+def test_the_qr_action_gives_an_image_and_no_text():
+    result = actions()["qr"].run("https://example.com")
+    assert result.text == "" and result.image.mode == "RGB"
+    assert actions()["qr"].command == "qr"
+
+
+def test_the_qr_action_of_a_text_too_long_is_an_error():
+    with pytest.raises(TextActionError, match="too long for a QR code"):
+        actions()["qr"].run("x" * 5000)

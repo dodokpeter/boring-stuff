@@ -52,7 +52,7 @@ automatically. See the `stats` command below to view it.
 ## Add Boring Stuff to Taskbar in windows
 A pinned taskbar shortcut ("B" icon): left-click runs `clipsave`, right-click
 shows a Jump List menu with **Boring admin** and **Text actions** first,
-then `b64d`/`b64e`/`background`/`json-pretty` (pretty-print and
+then `b64d`/`b64e`/`qr`/`background`/`json-pretty` (pretty-print and
 minify)/`email-extract` - hover any item to see the command it runs. Boring
 admin and Text actions open their window with no console; each of the others opens a terminal window that shows the result
 and closes itself after 60 seconds.
@@ -126,7 +126,7 @@ To remove it:
 ## Global hotkeys
 
 Start a command from anywhere with a keyboard shortcut - most useful for
-the clipboard commands (`clipsave`, `b64d` / `b64e`, `json-pretty`,
+the clipboard commands (`clipsave`, `b64d` / `b64e`, `qr`, `json-pretty`,
 `text-actions`, `translate`). The
 hotkeys go in `BoringStuff.yml` (or in Boring admin, section **Hotkeys**),
 in AutoHotkey notation - `^` Ctrl, `!` Alt, `+` Shift, `#` Win, then one
@@ -389,6 +389,24 @@ origin via `git push origin --delete` - only ever branches already
 confirmed merged, but a real, visible-to-everyone deletion, so double-check
 the dry-run list first.
 
+#### Qr
+Turn the clipboard's text (a URL, a Wi-Fi string, any text) into a QR code
+and put the QR **image** back in the clipboard, ready to paste into
+Outlook, Word, Teams or an image editor. No file is written. See issue
+#178.
+
+Run command (or **QR code from clipboard** in the taskbar Jump List, or
+**QR code from text** in Text actions):
+
+    qr
+
+It prints `QR code of N characters copied to clipboard.` The code is black
+on white, 10 px per module with the standard 4-module white border, error
+correction M, and text beyond ASCII is encoded as UTF-8. A QR code holds at
+most about 2,331 bytes of text; longer text, an empty clipboard or one
+without text (an image, files) prints a message, leaves the clipboard
+alone and exits 1. After it the clipboard holds an image, not text.
+
 #### Stats
 Print how often each boring-stuff command has been used - overall, and
 broken down by calendar week (Monday-Sunday) - from the last 10 weeks of
@@ -573,7 +591,7 @@ See issue #98.
 #### Text-actions
 A small window that runs a text command on the clipboard's text, with a
 preview of the result before anything is written - decode or encode
-base64, pretty-print or minify JSON. See issue #121.
+base64, a QR code, pretty-print or minify JSON. See issue #121.
 
 Run command (or **Text actions** in the taskbar Jump List; best from a
 global hotkey - see "Global hotkeys" above):
@@ -587,8 +605,11 @@ global hotkey - see "Global hotkeys" above):
   result (and what a JSON repair changed).
 - **Enter** puts the result in the clipboard and closes; **Esc** closes and
   changes nothing.
-- An action that can't be used on the text (invalid base64, invalid JSON)
-  shows why in the preview and copies nothing.
+- An action that can't be used on the text (invalid base64, invalid JSON,
+  text too long for a QR code) shows why in the preview and copies nothing.
+- **QR code from text** shows the QR image in the preview, and Enter puts
+  the image in the clipboard (see `qr`). The clipboard then holds an
+  image, so Text actions shows no actions until you copy text again.
 - With no text in the clipboard (an image, files) there are no actions.
 - Coming back to the window - or starting it again, which brings the open
   window to the front - picks up a clipboard that changed meanwhile.
@@ -601,8 +622,8 @@ an action on something older, pick it in your clipboard manager first
 (ArsClip, Win+V), then open Text actions.
 
 The actions are registered in `core/text_actions.py`; a command that takes
-text and gives text back gets an entry there, and its own command keeps
-working on the clipboard as before.
+text and gives text (or an image) back gets an entry there, and its own
+command keeps working on the clipboard as before.
 
 ### cases/pictures
 

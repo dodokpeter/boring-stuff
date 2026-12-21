@@ -3,7 +3,7 @@
 #   - generates a B-lettered icon
 #   - creates Boring.lnk, whose default target runs clipsave
 #   - registers a Jump List (right-click menu) with Boring admin, Text
-#     actions (issue #123) and the b64d/b64e/background/json-pretty/json-pretty -m/email-extract tasks,
+#     actions (issue #123) and the b64d/b64e/qr/background/json-pretty/json-pretty -m/email-extract tasks,
 #     each with its command's global hotkey if it has one (issue #112)
 #   - below a separator, last week's 3 most-used commands, refreshed every
 #     Monday by a scheduled task it registers (weekly_top.py, issue #53)
@@ -69,6 +69,7 @@ WRAPPERS = [
     Wrapper("run_clipsave.bat", "clipsave"),
     Wrapper("run_b64d.bat", "b64d"),
     Wrapper("run_b64e.bat", "b64e"),
+    Wrapper("run_qr.bat", "qr"),
     Wrapper("run_background.bat", "background"),
     Wrapper("run_json_pretty.bat", "json-pretty"),
     Wrapper("run_json_minify.bat", "json-pretty", "-m", title="json-pretty -m"),
@@ -81,6 +82,7 @@ TASKS = [
     ("Text actions", "text-actions.exe", "text-actions"),  # windows first, then single commands
     ("Decode base64 (b64d)", "run_b64d.bat", "b64d"),
     ("Encode base64 (b64e)", "run_b64e.bat", "b64e"),
+    ("QR code from clipboard (qr)", "run_qr.bat", "qr"),
     ("Set background", "run_background.bat", "background"),
     ("Pretty-print JSON", "run_json_pretty.bat", "json-pretty"),
     ("Minify JSON", "run_json_minify.bat", "json-pretty -m"),
@@ -296,7 +298,7 @@ def main(argv=None):
         print("Right-click it in Explorer and choose 'Pin to taskbar' to finish setup.")
     print(
         "Left-click on the pinned icon runs clipsave; right-click shows the "
-        "Boring admin/Text actions/b64d/b64e/background/json-pretty/email-extract menu."
+        "Boring admin/Text actions/b64d/b64e/qr/background/json-pretty/email-extract menu."
     )
     print(weekly)
 

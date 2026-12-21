@@ -15,6 +15,7 @@ class Preview:
     error: str | None = None
     notes: tuple = ()
     warnings: tuple = ()
+    image: object = None  # a Pillow image when the result is one (a QR code)
 
 
 def shorten(text, limit=SHOWN_CHARS):
@@ -55,7 +56,7 @@ class Palette:
             try:
                 result = action.run(self.text)
                 self._previews[action.name] = Preview(
-                    result.text, notes=tuple(result.notes), warnings=tuple(result.warnings)
+                    result.text, notes=tuple(result.notes), warnings=tuple(result.warnings), image=result.image
                 )
             except TextActionError as error:
                 self._previews[action.name] = Preview(None, error=str(error))
