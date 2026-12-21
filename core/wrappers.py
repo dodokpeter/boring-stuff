@@ -60,7 +60,9 @@ def render(wrapper):
     run = f'"{executable}"'
     if wrapper.arguments:
         run += f" {wrapper.arguments}"
-    lines = ["@echo off", f"title Boring - {wrapper.title or wrapper.command}"]
+    # chcp 65001: cmd.exe reads the rest of the file as UTF-8, so a path
+    # with é or č in it (a profile like Ľubomír) runs as written
+    lines = ["@echo off", "chcp 65001 >nul", f"title Boring - {wrapper.title or wrapper.command}"]
     lines += [f"rem {comment}" for comment in wrapper.comments]
     lines.append(run)
     if wrapper.handed_over_exit_code is not None:
@@ -81,15 +83,15 @@ def missing_commands(names):
 
 def write_wrappers(wrappers):
     """Write every wrapper into the wrappers folder, replacing older ones.
-    cmd.exe reads a .bat in the console's OEM code page, so that's what
-    it's written in. Returns the written paths."""
+    They are UTF-8 (without a BOM, which cmd.exe would try to run): each
+    switches its console to UTF-8 on its second line, so any path works -
+    the OEM code page can't hold č or Ľ. Returns the written paths."""
     folder = wrappers_folder()
     folder.mkdir(parents=True, exist_ok=True)
-    encoding = "oem" if sys.platform == "win32" else "utf-8"
     paths = []
     for wrapper in wrappers:
         path = folder / wrapper.file_name
-        path.write_bytes(render(wrapper).encode(encoding))
+        path.write_bytes(render(wrapper).encode("utf-8"))
         paths.append(path)
     return paths
 

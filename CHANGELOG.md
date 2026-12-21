@@ -406,6 +406,18 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- Core fixes from a repo review (issue #148):
+  - The `.bat` launchers of the taskbar Jump List and the Explorer menu are
+    written in UTF-8 and switch their window to UTF-8 (`chcp 65001`), so
+    `boring-setup taskbar` / `explorer-menu` no longer crash when the
+    install path has letters like č or Ľ (a profile like `Ľubomír`).
+  - `usage.jsonl` is no longer rewritten by every command: a command adds
+    its line, and old entries are pruned only when there are some. A lock
+    file (`usage.jsonl.lock`) lets commands started at once (many photos
+    sent to a Boring item) take turns, so no entry is lost.
+  - A settings section whose keys are all commented out (for example
+    `cloud:`) no longer crashes move-to, yt -c, batch, config-backup and
+    others: they ask for the value, as for a missing section.
 - `leadsAT` and `leadsSK` no longer stop when the national notice cache
   can't be saved (issue #174), for example on a full disk or a locked
   file: the error is logged, and the draft is made with the TED and

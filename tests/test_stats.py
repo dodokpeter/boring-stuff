@@ -1,4 +1,8 @@
+import subprocess
+import sys
+import time
 from datetime import date, datetime
+from pathlib import Path
 
 from core import stats
 
@@ -41,12 +45,44 @@ def test_record_usage_appends_multiple_calls():
 
 
 def test_record_usage_never_raises_when_write_fails(monkeypatch):
-    def raise_error():
+    def raise_error(*args):
         raise OSError("disk full")
 
+    monkeypatch.setattr(stats, "append_usage_entry", raise_error)
     monkeypatch.setattr(stats, "write_usage_entries", raise_error)
 
     stats.record_usage("background")  # must not raise
+
+
+def test_record_usage_only_appends_while_nothing_is_old(monkeypatch):
+    stats.write_usage_entries([("clipsave", datetime.now())])
+    rewrites = []
+    monkeypatch.setattr(stats, "write_usage_entries", lambda entries: rewrites.append(entries))
+
+    stats.record_usage("background")
+
+    assert rewrites == []  # one line added, the file not rewritten
+    assert [command for command, _ts in stats.read_usage_entries()] == ["clipsave", "background"]
+
+
+def test_commands_started_at_once_each_keep_their_entry(tmp_path):
+    go = tmp_path / "go"
+    code = (
+        "import sys, time; from pathlib import Path; from core import stats; "
+        "Path.home = staticmethod(lambda: Path(sys.argv[1])); "
+        "go = Path(sys.argv[2])\n"
+        "while not go.exists(): time.sleep(0.005)\n"
+        "for _ in range(50): stats.record_usage('photo')"
+    )
+    root = Path(__file__).resolve().parent.parent
+    runs = [subprocess.Popen([sys.executable, "-c", code, str(tmp_path), str(go)], cwd=root) for _ in range(8)]
+    time.sleep(3)  # every process is up and waiting
+    go.touch()
+    assert all(run.wait(timeout=120) == 0 for run in runs)
+
+    entries = (tmp_path / ".boring-stuff" / "usage.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(entries) == 400  # 8 commands x 50, none lost or half-written
+    assert all(entry.endswith("}") for entry in entries)
 
 
 def test_read_usage_entries_returns_empty_list_when_file_missing():

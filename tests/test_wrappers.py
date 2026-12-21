@@ -26,6 +26,7 @@ def test_a_launcher_runs_the_command_and_waits_before_closing(monkeypatch, tmp_p
 
     assert text.split("\r\n") == [
         "@echo off",
+        "chcp 65001 >nul",
         "title Boring - move-to -s",
         f'"{exe}" -s "%~1"',
         "echo.",
@@ -55,6 +56,19 @@ def test_a_percent_sign_in_the_install_path_is_escaped(monkeypatch, tmp_path):
     text = wrappers.render(Wrapper("run.bat", "b64d"))
 
     assert "100%%" in text
+
+
+def test_a_launcher_for_a_path_with_accents_is_written_in_utf8(monkeypatch, tmp_path, isolated_usage_stats):
+    folder = tmp_path / "Ľubomír" / "Učenie"
+    monkeypatch.setattr(wrappers, "scripts_folder", lambda: folder)
+
+    [path] = wrappers.write_wrappers([Wrapper("run_b64d.bat", "b64d", title="b64d č")])
+
+    data = path.read_bytes()
+    assert not data.startswith(b"\xef\xbb\xbf")  # no BOM: cmd.exe would try to run it
+    text = data.decode("utf-8")
+    assert text.startswith("@echo off\r\nchcp 65001 >nul\r\n")  # before the first non-ASCII line
+    assert f'"{folder / ("b64d.exe" if sys.platform == "win32" else "b64d")}"' in text
 
 
 def test_missing_commands(monkeypatch, tmp_path):
