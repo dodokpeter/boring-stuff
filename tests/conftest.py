@@ -14,7 +14,11 @@ def isolated_usage_stats(tmp_path, monkeypatch):
 
 # Host names the leadsAT tests use, and what they resolve to; any other
 # name doesn't resolve. No test asks a real DNS server.
-FAKE_DNS = {"intranet.example": ["192.168.1.1"], "rebind.example": ["93.184.216.34", "127.0.0.1"]}
+FAKE_DNS = {
+    "intranet.example": ["192.168.1.1"],
+    "rebind.example": ["93.184.216.34", "127.0.0.1"],
+    "data.slovensko.sk": ["93.184.216.34"],
+}
 
 
 @pytest.fixture(autouse=True)

@@ -21,11 +21,13 @@
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 import requests
 
+from cases.webs.leads_at_national import public_get
 from core.configuration.user_conf import config_directory, write_atomically
 
 SPARQL_URL = "https://data.slovensko.sk/api/sparql"
@@ -33,6 +35,8 @@ DOWNLOAD_PREFIX = "https://data.slovensko.sk/download?id="
 PUBLISHER = "https://data.gov.sk/id/legal-subject/31797903"  # Úrad pre verejné obstarávanie
 NOTICE_URL = "https://www.uvo.gov.sk/vestnik-a-registre/vestnik/oznamenie/detail/{id}"
 TIMEOUT = 120  # an issue is 5-15 MB
+MAX_BYTES = 60 * 1024 * 1024  # an issue bigger than this is not a Vestník issue
+ISSUE_SECONDS = 600  # the longest one issue may take to download
 CACHE_NAME = "leadsSK-vestnik-cache.json"
 CACHE_DAYS = 120
 CACHE_VERSION = 1
@@ -61,7 +65,8 @@ def issues_query(since):
         "SELECT ?title ?issued ?url WHERE { ?set a dcat:Dataset ; dct:title ?title ; dct:issued ?issued ; "
         f"dct:publisher <{PUBLISHER}> ; dcat:distribution ?d . ?d dcat:downloadURL ?url . "
         f'FILTER(?issued >= "{since}T00:00:00Z"^^<http://www.w3.org/2001/XMLSchema#dateTime>) }} '
-        f"ORDER BY ?issued LIMIT {MAX_ISSUES * 2}"
+        # newest first, so that LIMIT drops the oldest issues of a long lookback
+        f"ORDER BY DESC(?issued) LIMIT {MAX_ISSUES * 2}"
     )
 
 
@@ -90,7 +95,7 @@ def find_issues(since, get=requests.get):
         # only the catalogue's own download address: never a URL a dataset could point anywhere
         if match and url.startswith(DOWNLOAD_PREFIX) and re.fullmatch(r"[\w-]+", url[len(DOWNLOAD_PREFIX) :]):
             found.setdefault(f"{match.group(1)}/{match.group(2)}", url)
-    return list(found.items())[-MAX_ISSUES:]
+    return list(found.items())[:MAX_ISSUES][::-1]
 
 
 # --- an issue -----------------------------------------------------------------------
@@ -186,13 +191,17 @@ def winners(form, names):
         for ident, terms in numbered(form, "GR-TenderingParty_panel", "TPA").items()
     }
     tenders = numbered(form, "GR-LotTender_panel", "TEN")
-    won = set()
+    won, decided = set(), False
     for terms in numbered(form, "GR-LotResult_panel", "RES").values():
-        if first(terms, "BT-142-LotResult") == "selec-w":
+        status = first(terms, "BT-142-LotResult")
+        decided = decided or bool(status)
+        if status == "selec-w":
             won.update(terms.get("OPT-320-LotResult") or [])
+    if decided and not won:
+        return []  # no lot was awarded (closed, no winner): its tenderers won nothing
     result = []
     for ident, terms in tenders.items():
-        if won and ident not in won:
+        if decided and ident not in won:
             continue
         lead = next(iter(parties.get(first(terms, "OPT-310-Tender")) or []), "")
         name = names.get(lead, "")
@@ -286,12 +295,32 @@ def usable(entry, prefixes):
     )
 
 
+def download(url, get):
+    """The bytes of an issue file: redirects are checked (public addresses
+    only) and the size and time are capped. Raises requests.RequestException
+    or ValueError."""
+    response = public_get(url, get, headers=HEADERS, timeout=TIMEOUT, stream=True)
+    try:
+        response.raise_for_status()
+        chunks, size, deadline = [], 0, time.monotonic() + ISSUE_SECONDS
+        for chunk in response.iter_content(1024 * 1024):
+            size += len(chunk)
+            if size > MAX_BYTES:
+                raise ValueError(f"bigger than {MAX_BYTES // (1024 * 1024)} MB")
+            if time.monotonic() > deadline:
+                raise ValueError(f"not downloaded in {ISSUE_SECONDS} seconds")
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        close = getattr(response, "close", None)
+        if close:
+            close()
+
+
 def read_one(url, prefixes, get):
     """The relevant notices of one issue. Raises requests.RequestException
     or ValueError."""
-    response = get(url, headers=HEADERS, timeout=TIMEOUT)
-    response.raise_for_status()
-    issued, forms = read_issue(response.content)
+    issued, forms = read_issue(download(url, get))
     notices = []
     for form in forms:
         try:

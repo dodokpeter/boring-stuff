@@ -51,7 +51,9 @@ class Vestnik:
 
     def __init__(self, pages=None):
         self.pages = {
-            leads_sk_vestnik.SPARQL_URL: catalogue(("Vestník 240/2026", RESULTS_URL), ("Vestník 246/2026", CALLS_URL)),
+            leads_sk_vestnik.SPARQL_URL: catalogue(
+                ("Vestník 246/2026", CALLS_URL), ("Vestník 240/2026", RESULTS_URL)
+            ),  # newest first
             RESULTS_URL: Answer(issue("vestnik-results.json")),
             CALLS_URL: Answer(issue("vestnik-calls.json")),
         }
@@ -59,7 +61,7 @@ class Vestnik:
         self.asked = []
         self.queries = []
 
-    def __call__(self, url, params=None, headers=None, timeout=None):
+    def __call__(self, url, params=None, headers=None, timeout=None, stream=False, allow_redirects=True):
         self.asked.append(url)
         if params:
             self.queries.append(params["query"])
@@ -134,6 +136,16 @@ def test_results_name_each_winning_tender_and_its_value():
     assert all(r["kind"] == "award" for r in results.values())
 
 
+def test_a_result_with_no_winning_lot_names_no_winner():
+    raw = json.loads(issue("vestnik-results.json"))
+    form = next(i for i in raw["bulletinItemList"] if i["submissionId"] == 1426944)
+    closed = json.loads(form["itemData"].replace('"selec-w"', '"clos"'))
+
+    notice = leads_sk_vestnik.parse_form({**closed, "_id": 1426944}, "2026-12-01")
+
+    assert notice["kind"] == "award" and notice["winners"] == []  # not every tenderer
+
+
 def test_review_proceedings_in_xml_and_other_cpv_codes_are_left_out():
     issued, found = leads_sk_vestnik.read_issue(issue("vestnik-calls.json"))
     prefixes = leads_sk_vestnik.cpv_prefixes(CPV)
@@ -159,6 +171,17 @@ def test_the_catalogue_is_asked_for_uvo_issues_of_the_lookback():
 
     assert found == [("240/2026", RESULTS_URL), ("246/2026", CALLS_URL)]
     assert '"2026-12-07T00:00:00Z"' in web.queries[0] and leads_sk_vestnik.PUBLISHER in web.queries[0]
+    assert "ORDER BY DESC(?issued)" in web.queries[0]
+
+
+def test_a_long_lookback_keeps_the_newest_issues(monkeypatch):
+    monkeypatch.setattr(leads_sk_vestnik, "MAX_ISSUES", 2)
+    newest_first = [(f"Vestník {n}/2026", leads_sk_vestnik.DOWNLOAD_PREFIX + str(n)) for n in (253, 252, 251)]
+    web = Vestnik({leads_sk_vestnik.SPARQL_URL: catalogue(*newest_first)})
+
+    found = leads_sk_vestnik.find_issues(date(2026, 1, 1), get=web)
+
+    assert [name for name, _ in found] == ["252/2026", "253/2026"]  # oldest first
 
 
 def test_only_the_catalogues_own_download_addresses_are_used():
@@ -211,6 +234,25 @@ def test_a_broken_issue_is_logged_and_skipped_and_tried_again(broken):
     retry = Vestnik()
     collect(retry)
     assert CALLS_URL in retry.asked and RESULTS_URL not in retry.asked
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        Answer(status=302, headers={"Location": "http://127.0.0.1/steal"}),
+        Answer(status=302, headers={"Location": "https://intranet.example/x"}),
+        Answer(b"{" + b" " * 300_000 + b"}"),
+    ],
+    ids=["redirect-to-this-pc", "redirect-to-the-local-network", "too-big"],
+)
+def test_an_issue_is_fetched_from_public_addresses_only_and_not_too_big(monkeypatch, answer):
+    monkeypatch.setattr(leads_sk_vestnik, "MAX_BYTES", 200_000)  # the fixtures are smaller
+    web, logs = Vestnik({CALLS_URL: answer}), []
+    national = collect(web, logs)
+
+    assert (national.sources, national.failed_sources) == (2, 1)
+    assert any(line.startswith("Vestník 246/2026 skipped") for line in logs)
+    assert all("127.0.0.1" not in url and "intranet" not in url for url in web.asked)  # never followed
 
 
 def test_without_the_catalogue_the_reader_raises():
@@ -320,6 +362,7 @@ def test_a_drafted_national_call_does_not_come_back_nor_does_its_correction(conf
     code, drafts, logs = sk_daily(Ted([]), web)
 
     assert code == 0 and drafts.made == []  # a new form of the same notice: nothing new
+    assert any("1 calls for tenders (0 also on TED), 0 new" in line for line in logs)  # read, then left out
     assert "1428507" in leads_at.read_seen(SK)
 
 
