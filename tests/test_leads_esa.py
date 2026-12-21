@@ -255,15 +255,88 @@ def test_every_page_is_read(config):
 
     assert [u for u in esa.urls if "tType=5" in u] == [
         leads_esa.LIST_URL.format(take=50, offset=0, kind=5),
-        leads_esa.LIST_URL.format(take=50, offset=50, kind=5),
+        leads_esa.LIST_URL.format(take=50, offset=2, kind=5),
     ]
     assert {"1-13710", "1-13719"} <= {item.number for item in found}
+
+
+def test_the_next_page_starts_after_the_items_received(config):
+    full = sample("competitions.json")
+    answers = {
+        0: dict(full, take=2, total=len(full["items"]), items=full["items"][:2]),
+        2: dict(full, take=2, total=len(full["items"]), items=full["items"][2:]),
+    }
+
+    class Short(FakeEsa):
+        def __call__(self, url, headers=None, timeout=None):
+            if "tType=5" in url:
+                offset = int(url.split("/filter/50/")[1].split("?")[0])
+                return Answer(200, answers[offset]) if offset in answers else Answer(400, text="offset")
+            return super().__call__(url, headers, timeout)
+
+    found = leads_esa.collect(NOW, get=Short(), sleep=lambda s: None, log=lambda m: None)
+
+    assert {"1-13710", "1-13719"} <= {item.number for item in found}
+
+
+def test_too_many_pages_make_no_half_digest(config, monkeypatch):
+    monkeypatch.setattr(leads_esa, "MAX_PAGES", 1)
+    full = sample("competitions.json")
+    first = dict(full, total=len(full["items"]) + 100)
+
+    code, logs = esa_run(FakeEsa(competitions=first))
+
+    assert code == 1
+    assert any("not all could be read" in line and "no draft was made" in line for line in logs)
+
+
+def test_a_closing_time_with_a_time_zone_is_compared_in_local_time(config):
+    data = sample("competitions.json")
+    for item in data["items"]:
+        if item["tanumber"] == "1-13710":
+            item["closingDate"] = "2099-01-28T13:00:00Z"
+        if item["tanumber"] == "1-13719":
+            item["closingDate"] = "2001-01-28T13:00:00+01:00"
+    drafts = Drafts()
+
+    code, logs = esa_run(FakeEsa(competitions=data), drafts)
+
+    assert code == 0
+    numbers = [row["TA number"] for row in rows(drafts.made[0])]
+    assert "1-13710" in numbers
+    assert "1-13719" not in numbers
+
+
+def test_an_item_of_an_unexpected_shape_gives_a_clear_message(config):
+    data = sample("competitions.json")
+    data["items"][0]["countries"] = 5
+
+    code, logs = esa_run(FakeEsa(competitions=data))
+
+    assert code == 1
+    assert any("changed shape" in line and "no draft was made" in line for line in logs)
+
+
+def test_an_item_without_a_ta_number_is_left_out_and_not_remembered(config):
+    data = sample("competitions.json")
+    for item in data["items"]:
+        if item["tanumber"] == "1-13710":
+            item["tanumber"] = None
+    drafts = Drafts()
+
+    code, logs = esa_run(FakeEsa(competitions=data), drafts)
+
+    assert code == 0
+    assert "" not in [row["TA number"] for row in rows(drafts.made[0])]
+    assert "" not in leads_at.read_seen(ESA)
+    assert any("without a TA number" in line for line in logs)
 
 
 def test_a_failed_draft_remembers_nothing(config):
     code, logs = esa_run(drafts=Drafts(fail=True))
 
     assert code == 1
+    assert "ERROR: the draft could not be made in Outlook: Outlook is not installed" in logs
     assert leads_at.read_seen(ESA) == {}
 
 

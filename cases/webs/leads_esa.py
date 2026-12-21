@@ -142,8 +142,8 @@ REQUIRED = ("tanumber", "id", "title", "closingDate")
 def fetch(kind, get=requests.get, sleep=time.sleep, log=print):
     """Every issued item of `kind` (5 open competitions, 7 calls for proposals)."""
     items = []
-    for number in range(MAX_PAGES):
-        data = get_json(LIST_URL.format(take=TAKE, offset=number * TAKE, kind=kind), get, sleep, log)
+    for _ in range(MAX_PAGES):
+        data = get_json(LIST_URL.format(take=TAKE, offset=len(items), kind=kind), get, sleep, log)
         if (
             not isinstance(data, dict)
             or not isinstance(data.get("items"), list)
@@ -158,8 +158,7 @@ def fetch(kind, get=requests.get, sleep=time.sleep, log=print):
         items += data["items"]
         if not data["items"] or len(items) >= data["total"]:
             return items
-    log(f"esa-star: more than {MAX_PAGES * TAKE} items of type {kind} - the rest are left out.")
-    return items
+    raise InterfaceError(f"esa-star lists more than {len(items)} items of type {kind} - not all could be read")
 
 
 def clean(text):
@@ -194,9 +193,12 @@ def still_open(raw, now):
     if raw.get("isCancelled") or raw.get("isArchived"):
         return False
     try:
-        return datetime.fromisoformat(str(raw["closingDate"])) > now
+        closing = datetime.fromisoformat(str(raw["closingDate"]))
     except ValueError:
         return False
+    if closing.tzinfo is not None:
+        closing = closing.astimezone().replace(tzinfo=None)  # local time, like `now`
+    return closing > now
 
 
 def score(item, words):
@@ -215,7 +217,10 @@ def collect(now, get=requests.get, sleep=time.sleep, log=print):
     found = []
     for kind in KINDS:
         raw = fetch(kind, get=get, sleep=sleep, log=log)
-        kept = [to_item(r, kind, ids) for r in raw if still_open(r, now)]
+        try:
+            kept = [to_item(r, kind, ids) for r in raw if still_open(r, now)]
+        except (TypeError, KeyError, AttributeError) as error:
+            raise InterfaceError(f"esa-star's tender list has changed shape ({error})") from None
         kept = [score(item, words) for item in kept if item.eligible]  # "" - not open to any of them
         log(f"ESA: {len(raw)} {PLURALS[kind]} issued, {len(kept)} open to {', '.join(countries())}.")
         found += kept
@@ -330,6 +335,9 @@ def run(
     least = min_score()
     items, numbers = [], set()
     for item in found:
+        if not item.number:
+            log(f"ESA: left out an item without a TA number ({item.title or item.url}).")
+            continue
         if item.score < least or item.number in numbers or (not dry_run and item.number in seen):
             continue
         numbers.add(item.number)
