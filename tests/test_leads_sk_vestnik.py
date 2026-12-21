@@ -366,6 +366,20 @@ def test_a_drafted_national_call_does_not_come_back_nor_does_its_correction(conf
     assert "1428507" in leads_at.read_seen(SK)
 
 
+def test_a_vestnik_cache_that_cannot_be_saved_does_not_stop_the_run(monkeypatch):
+    def locked(cache, today):
+        raise PermissionError(13, "The file is used by another process")
+
+    monkeypatch.setattr(leads_sk_vestnik, "write_cache", locked)
+
+    code, drafts, logs = sk_daily(Ted([ted_notice("1-2026")]))
+
+    assert code == 0
+    sources = [r["Source"] for r in rows_of(drafts.made[0])]
+    assert sources.count("TED") == 1 and sources.count("SK-national") == 3
+    assert any(line.startswith("The Vestník cache could not be saved") for line in logs)
+
+
 def test_without_the_vestnik_the_ted_draft_is_made_all_the_same():
     web = Vestnik({leads_sk_vestnik.SPARQL_URL: requests.ConnectionError("down")})
 

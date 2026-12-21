@@ -232,7 +232,10 @@ def collect(lookback, cpv, today=None, get=requests.get, log=print):
             seen_notices.add(notice["id"])
             notice = {**notice, "source_url": item_url}
             (national.tenders if notice["kind"] == "tender" else national.awards).append(notice)
-    write_cache(cache, today)
+    try:
+        write_cache(cache, today)
+    except OSError as error:  # a full disk or a locked file never costs the run
+        log(f"The national cache could not be saved ({error}) - the notices will be read again next run.")
     return national
 
 
