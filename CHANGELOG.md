@@ -406,6 +406,16 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- Fixes from a repo review (issue #154):
+  - `clipsave` no longer zips a folder into itself when the copied folder
+    holds Downloads (your home folder, say): the archive is left out, so
+    it no longer grows until the disk is full.
+  - `background` picks only picture files (never `desktop.ini`,
+    `Thumbs.db` or a subfolder), changes nothing when the folder has no
+    pictures, and exits 1 when Windows refuses the wallpaper.
+  - `daterename` no longer adds a second date to a dated file when
+    `daterename.format` has a date of varying length (`%d %B %Y`:
+    "05 May 2026" vs "26 September 2026").
 - Core fixes from a repo review (issue #148):
   - The `.bat` launchers of the taskbar Jump List and the Explorer menu are
     written in UTF-8 and switch their window to UTF-8 (`chcp 65001`), so

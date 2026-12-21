@@ -85,6 +85,28 @@ def test_zips_a_folder_from_clipboard(tmp_path, monkeypatch, isolated_downloads)
     assert "project/b.txt" in names
 
 
+def test_a_folder_holding_downloads_is_zipped_without_the_archive_itself(tmp_path, monkeypatch, isolated_downloads):
+    import zipfile
+
+    isolated_downloads.mkdir(parents=True, exist_ok=True)
+    (isolated_downloads / "old.txt").write_text("old", encoding="utf-8")
+    (tmp_path / "notes.txt").write_text("notes", encoding="utf-8")
+    (tmp_path / "empty").mkdir()
+    monkeypatch.setattr(clipsave.ImageGrab, "grabclipboard", lambda: [str(tmp_path)])  # home, Downloads inside
+
+    clipsave.main()
+
+    archive = isolated_downloads / f"2026-08-28 09-45-50 {tmp_path.name}.zip"
+    with zipfile.ZipFile(archive) as zf:
+        names = set(zf.namelist())
+        assert zf.testzip() is None
+    assert f"{tmp_path.name}/notes.txt" in names
+    assert f"{tmp_path.name}/Downloads/old.txt" in names
+    assert f"{tmp_path.name}/empty/" in names
+    assert not any(name.endswith(".zip") for name in names)  # never zipped into itself
+    assert archive.stat().st_size < 10_000
+
+
 def test_copies_multiple_files_and_folders_from_clipboard(tmp_path, monkeypatch, isolated_downloads):
     file_source = tmp_path / "report.pdf"
     file_source.write_text("pdf-ish content", encoding="utf-8")
