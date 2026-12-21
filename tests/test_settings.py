@@ -57,6 +57,8 @@ EXPECTED_KEYS = {
     "leadsSK.recipients",
     "leadsSK.lookbackDays",
     "leadsSK.emptyDraft",
+    "leadsSK.sources",
+    "leadsSK.awardsDay",
     "leadsSK.time",
     "leadsESA.keywords",
     "leadsESA.countries",

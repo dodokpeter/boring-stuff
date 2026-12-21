@@ -925,15 +925,17 @@ run is tried again at the next logon or unlock. Messages - also which
 national sources were skipped - go to `~/.boring-stuff/leadsAT.log`.
 
 #### LeadsSK
-New public IT tenders in Slovakia (focus: Bratislava) from TED, as their
-own Outlook **draft** `Summary leads for SK YYYY-MM-DD` with
-`leads-SK-YYYY-MM-DD.csv` attached (issue #168) - never merged with the
-Austrian one, never sent. It is leadsAT's code for another country:
+New public IT tenders in Slovakia (focus: Bratislava) from TED and from
+the national Vestník verejného obstarávania, as their own Outlook
+**draft** `Summary leads for SK YYYY-MM-DD` with `leads-SK-YYYY-MM-DD.csv`
+attached (issues #168, #169) - never merged with the Austrian one, never
+sent. It is leadsAT's code for another country:
 
     leadsSK                 (search and make the draft now)
     leadsSK --lookback 30   (search the last 30 days instead of leadsSK.lookbackDays)
     leadsSK --dry-run       (print the list - no draft, nothing remembered)
     leadsSK --no-summary    (no Claude calls)
+    leadsSK --awards        (the award report now; with --dry-run printed only)
     leadsSK --status        (the settings and the daily task)
 
 The search is `leadsSK.query` - by default the Slovak buyers' and the
@@ -941,11 +943,39 @@ work performed in Slovakia - OR'ed with the same CPV codes performed in
 Bratislava (NUTS SK01), which the draft and the CSV's `Bratislava` column
 mark. Titles and descriptions are in English when TED has them, else in
 Slovak; the default `leadsSK.keywords` mix English and Slovak words
-(softvér, vývoj, údržba, dáta, umelá inteligencia, ...). Only TED: no
-national notices and no award report.
+(softvér, vývoj, údržba, dáta, umelá inteligencia, ...).
+
+**National notices.** TED has only above-threshold tenders. The smaller
+ones (*bežný postup*) are only in ÚVO's Vestník verejného obstarávania,
+which ÚVO publishes as open data (CC BY 4.0) on data.slovensko.sk, one
+JSON file per issue. leadsSK asks the catalogue which issues it published
+in the lookback window, reads each issue once (what it held for
+`leadsSK.cpv` is kept in `~/.boring-stuff/leadsSK-vestnik-cache.json`),
+and adds its below-threshold calls for tenders (forms PF-SUTAZ-1) to the
+draft with the source `SK-national` and a link to the notice on
+uvo.gov.sk. Above-threshold notices are on TED as well, so they come from
+TED; a national call with the title and buyer of a TED notice is shown
+once, and a correction of a drafted notice doesn't come back.
+An issue that can't be read is logged and skipped, and read again next
+run; without the catalogue the TED draft is made all the same.
+`leadsSK.sources` (default `ted national`) chooses the sources.
+
+The catalogue gets an issue 0-7 days (about 3) after ÚVO publishes it,
+and national calls often give only 11-13 days to bid: a call whose
+deadline has passed by then is left out (the log counts them). Low-value
+contracts (*zákazky s nízkou hodnotou*) are not in the Vestník at all.
+
+**Award report.** Once a week - the first daily run on or after
+`leadsSK.awardsDay` (default monday; off: never) - leadsSK makes the
+draft `Summary awards for SK YYYY-MM-DD`: the top 25 winners of Slovak IT
+contracts of the last 12 months, as for AT - TED's results plus the
+Vestník's (above- and below-threshold), which the daily runs keep in
+`~/.boring-stuff/leadsSK-awards.json`. A contract on both counts once;
+"Alanata a. s." and "Alanata, a.s." are one winner. The Central Register
+of Contracts (crz.gov.sk) isn't read: it has no CPV codes.
 
 Its own settings (`leadsSK.query`, `.cpv`, `.keywords`, `.recipients`,
-`.lookbackDays`, `.emptyDraft`, `.time`), state
+`.lookbackDays`, `.emptyDraft`, `.sources`, `.awardsDay`, `.time`), state
 (`~/.boring-stuff/leadsSK-seen.json`), log (`leadsSK.log`) and daily task:
 
     boring-setup leadsSK             (the task BoringStuffLeadsSK, default 08:05)
