@@ -83,6 +83,12 @@ not backfilled here.
 
 ### Added
 
+- `qr` (issue #178): turns the clipboard text into a QR code and puts the
+  QR image back in the clipboard, ready to paste into Outlook, Word or
+  Teams. Also "QR code from text" in Text actions, with the QR shown in the
+  preview, and "QR code from clipboard (qr)" in the taskbar Jump List after
+  Encode base64 (re-run `boring-setup taskbar` to get it). Adds the `segno`
+  library (pure Python).
 - `leadsSK` national notices and award report (issue #169): calls for
   tenders from the Vestník verejného obstarávania (ÚVO's open data on
   data.slovensko.sk) join the SK draft - below-threshold ones TED

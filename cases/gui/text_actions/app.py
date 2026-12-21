@@ -3,7 +3,8 @@
 #
 # A small window, best started with a global hotkey (boring-setup hotkeys):
 # type to filter the actions, Up/Down to pick one, Enter puts the result in
-# the clipboard and closes, Esc closes and changes nothing.
+# the clipboard and closes, Esc closes and changes nothing. An image result
+# (a QR code) is shown as the image and put in the clipboard as one.
 
 import sys
 import tkinter
@@ -13,6 +14,7 @@ from tkinter import messagebox
 import customtkinter as ctk
 import pyperclip
 
+from cases.devs.qr_clip import copy_image
 from cases.gui.boring_admin import single_instance
 from cases.gui.text_actions.model import Palette, shorten
 from core.icon import generate_icon
@@ -28,6 +30,7 @@ ERROR = ("#c42b1c", "#ff6b6b")
 MUTED = ("gray40", "gray65")
 TEXT = ("gray10", "gray90")
 MONOSPACE = ("Consolas", 13)
+IMAGE_SIZE = 320  # the longest side of an image result in the window
 LIST_COLORS = {  # tkinter.Listbox has no customtkinter look: (light, dark)
     "bg": ("#f9f9fa", "#1d1e1e"),
     "fg": ("#1a1a1a", "#dce4ee"),
@@ -37,11 +40,12 @@ LIST_COLORS = {  # tkinter.Listbox has no customtkinter look: (light, dark)
 
 
 class TextActionsApp(ctk.CTk):
-    def __init__(self, palette, paste=pyperclip.paste, copy=pyperclip.copy, record=record_usage):
+    def __init__(self, palette, paste=pyperclip.paste, copy=pyperclip.copy, record=record_usage, copy_image=copy_image):
         super().__init__()
         self.palette = palette
         self.paste = paste
         self.copy = copy
+        self.copy_image = copy_image
         self.record = record
         self.shown = []  # the actions in the list, in its order
         self.applied = None  # the action whose result was copied
@@ -83,6 +87,8 @@ class TextActionsApp(ctk.CTk):
         self.list.pack(fill="both", expand=True, padx=8, pady=8)
         self.result = ctk.CTkTextbox(self, wrap="none", font=MONOSPACE)
         self.result.grid(row=3, column=1, sticky="nsew", padx=(6, 12))
+        self.picture = ctk.CTkLabel(self, text="")  # an image result, in the result's place
+        self.picture_image = None  # kept: Tk shows nothing once the image is garbage-collected
 
         bottom = ctk.CTkFrame(self, fg_color="transparent")
         bottom.grid(row=4, column=0, columnspan=2, sticky="ew", padx=12, pady=10)
@@ -123,7 +129,19 @@ class TextActionsApp(ctk.CTk):
         self.focus_force()
         self.query.focus_set()
 
+    def show_picture(self, image):
+        """Show an image result in place of the result text."""
+        scale = min(1.0, IMAGE_SIZE / max(image.size))
+        size = (max(1, round(image.width * scale)), max(1, round(image.height * scale)))
+        self.picture_image = ctk.CTkImage(light_image=image, dark_image=image, size=size)
+        self.picture.configure(image=self.picture_image)
+        self.result.grid_remove()
+        self.picture.grid(row=3, column=1, sticky="nsew", padx=(6, 12))
+
     def set_textbox(self, box, text, color=TEXT):
+        if box is self.result:
+            self.picture.grid_remove()  # a text result is shown: put the text box back
+            self.result.grid()
         box.configure(state="normal", text_color=color)
         box.delete("1.0", "end")
         box.insert("1.0", text)
@@ -184,7 +202,10 @@ class TextActionsApp(ctk.CTk):
             self.show_status("This action can't be used on this text - see why above.", ERROR)
             self.apply_button.configure(state="disabled")
             return
-        self.set_textbox(self.result, shorten(preview.text))
+        if preview.image is not None:
+            self.show_picture(preview.image)
+        else:
+            self.set_textbox(self.result, shorten(preview.text))
         notes = ["Repaired: " + "; ".join(preview.notes)] if preview.notes else []
         notes += ["Note: " + "; ".join(preview.warnings)] if preview.warnings else []
         self.show_status("\n".join(notes), MUTED)
@@ -203,7 +224,15 @@ class TextActionsApp(ctk.CTk):
         if preview.error:
             self.bell()
             return
-        self.copy(preview.text)
+        if preview.image is not None:
+            try:
+                self.copy_image(preview.image)
+            except OSError as error:  # the clipboard stayed busy: keep the window open
+                self.show_status(str(error), ERROR)
+                self.bell()
+                return
+        else:
+            self.copy(preview.text)
         self.record(action.command)
         self.applied = action
         self.destroy()

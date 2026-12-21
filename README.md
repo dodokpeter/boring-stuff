@@ -75,7 +75,8 @@ or Anaconda needed.
 | `pillow` | Image processing (`negative`, `shrink`, `clipsave`, `background`, taskbar icon) |
 | `pillow-heif` | Reads iPhone HEIC photos (`shrink`) |
 | `pyperclip` | Clipboard read/write (`b64d`/`b64e`, `json-pretty`, `clipsave`) |
-| `pywin32` | Windows-only Shell/taskbar Jump List integration |
+| `pywin32` | Windows-only Shell/taskbar Jump List integration, image clipboard (`qr`) |
+| `segno` | QR codes (`qr`, Text actions) |
 
 ---
 
