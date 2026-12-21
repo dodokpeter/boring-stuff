@@ -279,6 +279,14 @@ def test_the_qr_command_comes_right_after_encode_base64():
     assert "qr" in setup_taskbar_icon.needed_commands()
 
 
+def test_reading_a_qr_code_comes_right_after_making_one():
+    titles = [title for title, _target, _tip in setup_taskbar_icon.TASKS]
+    assert titles[titles.index("QR code from clipboard (qr)") + 1] == "Read QR code from clipboard (qrd)"
+    assert ("Read QR code from clipboard (qrd)", "run_qrd.bat", "qrd") in setup_taskbar_icon.TASKS
+    assert any(w.file_name == "run_qrd.bat" and w.command == "qrd" for w in setup_taskbar_icon.WRAPPERS)
+    assert "qrd" in setup_taskbar_icon.needed_commands()
+
+
 # --- last week's top commands at the bottom (issue #53) ---
 
 GUI = {"boring-admin", "text-actions", "translate"}

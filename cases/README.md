@@ -52,7 +52,7 @@ automatically. See the `stats` command below to view it.
 ## Add Boring Stuff to Taskbar in windows
 A pinned taskbar shortcut ("B" icon): left-click runs `clipsave`, right-click
 shows a Jump List menu with **Boring admin** and **Text actions** first,
-then `b64d`/`b64e`/`qr`/`background`/`json-pretty` (pretty-print and
+then `b64d`/`b64e`/`qr`/`qrd`/`background`/`json-pretty` (pretty-print and
 minify)/`email-extract` - hover any item to see the command it runs. Boring
 admin and Text actions open their window with no console; each of the others opens a terminal window that shows the result
 and closes itself after 60 seconds.
@@ -126,7 +126,7 @@ To remove it:
 ## Global hotkeys
 
 Start a command from anywhere with a keyboard shortcut - most useful for
-the clipboard commands (`clipsave`, `b64d` / `b64e`, `qr`, `json-pretty`,
+the clipboard commands (`clipsave`, `b64d` / `b64e`, `qr` / `qrd`, `json-pretty`,
 `text-actions`, `translate`). The
 hotkeys go in `BoringStuff.yml` (or in Boring admin, section **Hotkeys**),
 in AutoHotkey notation - `^` Ctrl, `!` Alt, `+` Shift, `#` Win, then one
@@ -406,6 +406,32 @@ correction M, and text beyond ASCII is encoded as UTF-8. A QR code holds at
 most about 2,331 bytes of text; longer text, an empty clipboard or one
 without text (an image, files) prints a message, leaves the clipboard
 alone and exits 1. After it the clipboard holds an image, not text.
+`qrd` reads a QR code back.
+
+#### Qrd
+Read the QR code in an image in the clipboard - a screenshot (Win+Shift+S),
+a picture copied from a browser, Teams or a PDF - and copy its text to the
+clipboard. The reverse of `qr`. See issue #179.
+
+Run command (or **Read QR code from clipboard** in the taskbar Jump List):
+
+    qrd
+
+It prints `QR code decoded and copied to clipboard:` and the text.
+
+- Copied image files (Explorer, Ctrl+C) work too: the first image file is
+  read.
+- Several QR codes in one image are all read, top to bottom and left to
+  right: the clipboard gets one per line, and the printout numbers them.
+- A link is only copied, never opened.
+- No image in the clipboard (text, other files), an image without a
+  readable QR code, or a code that holds binary data rather than text:
+  it prints why, leaves the clipboard alone and exits 1. For a code it
+  can't find, crop closer or copy a bigger picture.
+
+It reads QR codes only (not EAN or other barcodes), with the
+[zxing-cpp](https://github.com/zxing-cpp/zxing-cpp) library. It isn't in
+Text actions, which runs only on text.
 
 #### Stats
 Print how often each boring-stuff command has been used - overall, and
