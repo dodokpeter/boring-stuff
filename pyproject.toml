@@ -24,6 +24,7 @@ dependencies = [
     "customtkinter>=6.0.0",
     "pillow-heif>=1.3.0",
     "segno>=1.6.6",
+    "zxing-cpp>=3.2.2",
 ]
 
 [project.scripts]
@@ -33,6 +34,7 @@ background = "cases.wins.background:main"
 b64d = "cases.devs.base64_clip:main_decode"
 b64e = "cases.devs.base64_clip:main_encode"
 qr = "cases.devs.qr_clip:main"
+qrd = "cases.devs.qr_read:main"
 prune-branches = "cases.devs.prune_branches:main"
 json-pretty = "cases.devs.json_pretty:main"
 negative = "cases.pictures.negative:main"

@@ -83,6 +83,12 @@ not backfilled here.
 
 ### Added
 
+- `qrd` (issue #179): reads the QR code in an image in the clipboard (a
+  screenshot, a copied picture or image file) and copies its text; several
+  codes are read top to bottom, one per line. A link is never opened.
+  "Read QR code from clipboard (qrd)" in the taskbar Jump List after the
+  `qr` entry (re-run `boring-setup taskbar` to get it). Adds the
+  `zxing-cpp` library (prebuilt wheels, no compiler needed).
 - `qr` (issue #178): turns the clipboard text into a QR code and puts the
   QR image back in the clipboard, ready to paste into Outlook, Word or
   Teams. Also "QR code from text" in Text actions, with the QR shown in the
