@@ -184,7 +184,9 @@ def split_mp4(path, minutes):
 
     output_dir = path.parent / f"{path.stem} - parts"
     output_dir.mkdir(exist_ok=True)
-    output_pattern = output_dir / f"{path.stem} - part %02d{path.suffix}"
+    # ffmpeg interprets percent signs in the entire path, including the folder.
+    prefix = str(output_dir / f"{path.stem} - part").replace("%", "%%")
+    output_pattern = Path(f"{prefix} %02d{path.suffix}")
     run_ffmpeg_segment(path, cut_points, output_pattern)
     print(f"Wrote {len(parts)} parts into {output_dir}")
 

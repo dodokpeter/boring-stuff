@@ -39,15 +39,19 @@ def main(argv=None):
         return
 
     if path.is_file():
+        if path.suffix.lower() != ".mp4":
+            parser.error(f"Expected an .mp4 file, got '{path}'.")
         audio_dir = Path(f"{path.parent} - audio")
-        extract_audio(input_path=path, output_path=str(audio_dir / path.name.replace(".mp4", ".mp3")))
+        extract_audio(input_path=path, output_path=str(audio_dir / path.with_suffix(".mp3").name))
         return
 
     print(f"<<<{path}>>>")
     audio_dir = Path(f"{path} - audio")
-    for file in path.glob("*.mp4"):
+    for file in path.iterdir():
+        if file.suffix.lower() != ".mp4" or not file.is_file():
+            continue
         print(file.name)
-        filename = file.name.replace(".mp4", ".mp3")
+        filename = file.with_suffix(".mp3").name
         extract_audio(input_path=file, output_path=str(audio_dir / filename))
 
 

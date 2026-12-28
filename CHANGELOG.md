@@ -418,6 +418,12 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- Media file names and folders (issue #153):
+  - `mp4to3` extracts audio from `.MP4` and mixed-case extensions in both
+    modes, changes only the final extension and rejects non-MP4 files.
+  - `splitfiles` can split MP4s with a `%` in the file or folder name.
+  - `yt` no longer adds quotes around video and playlist titles with spaces.
+    `yt -c` gives repeated downloads separate folders such as `My Video (1)`.
 - Fixes from a repo review (issue #154):
   - `clipsave` no longer zips a folder into itself when the copied folder
     holds Downloads (your home folder, say): the archive is left out, so

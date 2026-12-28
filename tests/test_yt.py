@@ -58,14 +58,14 @@ def make_fake_ydl_class(url_to_finished_paths):
 def test_build_ydl_opts_single_video_nests_under_its_own_title_subfolder(tmp_path):
     opts = yt.build_ydl_opts(tmp_path, make_args(), progress_hook=lambda d: None)
 
-    assert opts["outtmpl"] == str(tmp_path / "%(title)q" / "%(title)q.%(ext)s")
+    assert opts["outtmpl"] == str(tmp_path / "%(title)s" / "%(title)s.%(ext)s")
     assert opts["noplaylist"] is True
 
 
 def test_build_ydl_opts_playlist_nests_under_playlist_title(tmp_path):
     opts = yt.build_ydl_opts(tmp_path, make_args(playlist=True), progress_hook=lambda d: None)
 
-    assert opts["outtmpl"] == str(tmp_path / "%(playlist_title,playlist)q" / "%(playlist_index)s - %(title)q.%(ext)s")
+    assert opts["outtmpl"] == str(tmp_path / "%(playlist_title,playlist)s" / "%(playlist_index)s - %(title)s.%(ext)s")
     assert opts["noplaylist"] is False
 
 
@@ -179,6 +179,20 @@ def test_move_to_cloud_moves_folder_under_given_subfolder(tmp_path):
     assert destination == cloud_root / "output" / "My Video"
     assert (destination / "My Video.mp4").is_file()
     assert not content_folder.exists()
+
+
+def test_move_to_cloud_keeps_repeated_titles_in_separate_folders(tmp_path):
+    content_folder = tmp_path / "My Video"
+    cloud_root = tmp_path / "CloudDrive"
+    names = ["My Video", "My Video (1)", "My Video (2)"]
+    for name in names:
+        content_folder.mkdir()
+        (content_folder / "video.mp4").write_text(name)
+        destination = yt.move_to_cloud(content_folder, cloud_root, "output")
+        assert destination == cloud_root / "output" / name
+
+    for name in names:
+        assert (cloud_root / "output" / name / "video.mp4").read_text() == name
 
 
 def test_move_to_cloud_respects_a_custom_output_subfolder_name(tmp_path):
