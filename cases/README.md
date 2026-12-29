@@ -424,6 +424,11 @@ It prints `QR code decoded and copied to clipboard:` and the text.
 - Several QR codes in one image are all read, top to bottom and left to
   right: the clipboard gets one per line, and the printout numbers them.
 - A link is only copied, never opened.
+- Control characters and bidi controls, which could make the console show
+  another text than the one copied, are printed as escapes (`\r`, `\x1b`,
+  `\u202e`), with the note `(contains control characters, shown escaped)`.
+  Normal line breaks (e.g. in a vCard) are printed as line breaks. The
+  clipboard always gets the text exactly as decoded.
 - No image in the clipboard (text, other files), an image without a
   readable QR code, or a code that holds binary data rather than text:
   it prints why, leaves the clipboard alone and exits 1. For a code it

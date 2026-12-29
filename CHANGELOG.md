@@ -62,6 +62,10 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Security
+- `qrd` prints control characters and bidi controls in a code's text as
+  escapes (`\r`, `\x1b`, `\u202e`) with a note, so a code can't make the
+  console show a harmless link while another one is copied. The clipboard
+  text stays exactly as decoded.
 - `batch`: a queued `summarizator` reads only files inside the cloud folder,
   and a queued `yt` uses no browser cookies (`--browser` is refused there).
 - Other programs are no longer started by their bare name, which Windows
