@@ -1,0 +1,19 @@
+[project]
+name = "hello-addon"
+version = "0.1.0"
+description = "The smallest addon for Boring Stuff: one command with one setting"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+hello-addon = "hello_addon.hello:main"
+
+[project.entry-points."boring_stuff.addons"]
+hello = "hello_addon.addon:ADDON"
+
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["hello_addon"]

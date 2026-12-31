@@ -278,6 +278,36 @@ from the task, but only *after* that run - changing `03:00:00` to
 and only starts firing at 1 AM the night after. Re-running `batch-schedule`
 directly applies a new time immediately instead of waiting for that.
 
+#### Boring-addon
+Add commands from another git repository, public or private, to a git clone
+of Boring Stuff: your own scripts that don't belong in this repository, or
+someone else's. The addon is cloned into `addons/`, which Git ignores, and
+installed beside the other commands.
+
+Run command:
+
+    boring-addon add <repo address>   clone and install (asks first; -y doesn't)
+    boring-addon update [name]        pull and install the changes
+    boring-addon list                 the addons and their commands
+    boring-addon remove <name>        uninstall and delete the clone (asks first)
+    boring-addon sync                 install every addon in addons/ again
+
+An addon's commands can be switched off, have a hotkey and have settings in
+Boring admin, like the others; `batch` doesn't run them. **An addon runs with
+your rights - add only ones you trust.**
+
+- An addon that uses a command name or a setting that already exists, or
+  needs another version of a package Boring Stuff uses, isn't added.
+- One that stops working later is reported and skipped; the other commands
+  go on.
+- If a new version doesn't work, `update` goes back to the old one.
+- `remove` refuses while the clone has changes that aren't pushed.
+- A plain `uv sync` uninstalls the addons. `setup.ps1` installs them again,
+  and so does `uv run boring-addon sync`.
+
+[examples/hello-addon](../examples/hello-addon) is the smallest addon: one
+command with one setting. `core/addons.py` says what an addon can add.
+
 #### Boring-setup
 Set up (or remove) the Windows integration: the taskbar icon with its Jump
 List, the Boring submenu in the Explorer right-click menu, and the global
@@ -293,6 +323,8 @@ Run command:
     boring-setup leadsAT [--uninstall]   (the daily leadsAT task)
     boring-setup leadsSK [--uninstall]   (the daily leadsSK task)
     boring-setup leadsESA [--uninstall]  (the daily leadsESA task)
+
+An addon can add targets of its own; `boring-setup --help` lists them all.
 
 #### Config-backup
 Backs up the boring-stuff settings to the cloud folder and restores them,

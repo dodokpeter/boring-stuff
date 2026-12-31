@@ -92,6 +92,14 @@ not backfilled here.
   2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
 
 ### Added
+- Addons (issue #190): commands from other git repositories, public or
+  private, in a git clone of Boring Stuff. `boring-addon add <repo address>`
+  clones one into `addons/` (ignored by Git) and installs it; `update`,
+  `list`, `remove` and `sync` manage them. An addon can bring settings, a
+  section in Boring admin and `boring-setup` targets; its commands can be
+  switched off and have a hotkey, but never run from the `batch` queue.
+  `setup.ps1` installs the addons again after `uv sync`, and
+  `new-computer.ps1` has `-Addons`. See `examples/hello-addon`.
 - `email-extract <folder>` creates PDFs from the attachments of every `.msg`
   in a folder, and `daterename --sent <file|folder>` prefixes `.msg` files
   with the date the e-mail was sent. Both are in the Explorer menu on folders

@@ -21,6 +21,16 @@ try {
         Write-Host "uv sync failed (exit code $LASTEXITCODE). Setup stopped." -ForegroundColor Red
         exit $LASTEXITCODE
     }
+    # uv sync has just removed the addons (boring-addon) from .venv: put them
+    # back. One that fails is no reason to stop the setup.
+    if (Get-ChildItem -LiteralPath (Join-Path $repoPath "addons") -Directory -ErrorAction SilentlyContinue) {
+        Write-Host "Installing addons..." -ForegroundColor Yellow
+        uv run --no-sync boring-addon sync
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Not every addon could be installed (see above) - going on without it." -ForegroundColor Yellow
+            $global:LASTEXITCODE = 0
+        }
+    }
 }
 finally {
     $ErrorActionPreference = "Stop"

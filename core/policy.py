@@ -13,10 +13,10 @@ import sys
 from importlib import metadata
 from pathlib import Path
 
+from core.addons import command_distributions
 from core.configuration.settings import ALWAYS_ALLOWED_COMMAND, read
 from core.configuration.user_conf import DEFAULT_CONFIG_NAME, config_directory, yaml_handler
 
-DISTRIBUTION = "boring-stuff"
 NOT_ALLOWED = "not allowed to run on this device"
 ALWAYS_ALLOWED = frozenset({ALWAYS_ALLOWED_COMMAND})  # the way back - it can't switch itself off
 HIDDEN = frozenset({"noop"})  # test-only, never listed (see cases/devs/noop.py)
@@ -24,13 +24,26 @@ HIDDEN = frozenset({"noop"})  # test-only, never listed (see cases/devs/noop.py)
 
 def installed_commands():
     """{command name: "module:function"} of every installed boring-stuff
-    command, console and windowed, sorted by name."""
+    command, console and windowed, sorted by name - with the commands of
+    the addons (core/addons.py)."""
     commands = {}
+    distributions = command_distributions()
     for group in ("console_scripts", "gui_scripts"):
         for entry in metadata.entry_points(group=group):
-            if entry.dist is not None and entry.dist.name == DISTRIBUTION and entry.name not in HIDDEN:
+            if entry.dist is not None and entry.dist.name in distributions and entry.name not in HIDDEN:
                 commands[entry.name] = entry.value
     return dict(sorted(commands.items()))
+
+
+def windowed_commands():
+    """The names of the commands that open a window of their own
+    ([project.gui-scripts]) and are started without a console."""
+    distributions = command_distributions()
+    return {
+        entry.name
+        for entry in metadata.entry_points(group="gui_scripts")
+        if entry.dist is not None and entry.dist.name in distributions
+    }
 
 
 def command_description(target, limit=110):
@@ -40,7 +53,7 @@ def command_description(target, limit=110):
     try:
         spec = importlib.util.find_spec(target.split(":")[0])
         lines = Path(spec.origin).read_text(encoding="utf-8").splitlines()
-    except (AttributeError, ImportError, OSError, TypeError, ValueError):
+    except Exception:  # noqa: BLE001 - finding an addon's module can run its code
         return ""
     block = []
     for line in lines:

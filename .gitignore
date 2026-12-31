@@ -125,3 +125,6 @@ venv.bak/
 
 # mypy
 .mypy_cache/
+
+# --- Addons (boring-addon): clones of other repositories ---
+/addons/

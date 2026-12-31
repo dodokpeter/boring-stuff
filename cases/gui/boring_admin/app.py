@@ -23,6 +23,7 @@ from cases.gui.boring_admin.model import (
     repeated_rows,
 )
 from core import policy
+from core.addons import load_addons
 from core.configuration import settings as registry
 from core.hotkey_labels import hotkey_label
 from core.icon import generate_icon
@@ -542,6 +543,8 @@ class AdminApp(ctk.CTk):
             text, color = f"{changed} unsaved change(s), {errors} invalid - fix them to save", INVALID
         elif changed:
             text, color = f"{changed} unsaved change(s)", CHANGED
+        elif problems := load_addons().problems:
+            text, color = f"Addon skipped: {'; '.join(f'{name} - {why}' for name, why in problems.items())}", INVALID
         else:
             text, color = f"No unsaved changes - {self.model.path}", MUTED
         self.status.configure(text=text, text_color=color)

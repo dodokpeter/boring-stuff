@@ -22,6 +22,11 @@ def run_setup(request, tmp_path):
         Set-Variable HOME $env:TEST_HOME -Force -ErrorAction Stop
         $PROFILE = Join-Path $HOME 'profile.ps1'
         function uv {
+            if ($args -join ' ' -eq 'run --no-sync boring-addon sync') {
+                Set-Content -LiteralPath "$HOME/addons.log" -Value $PWD.Path -Encoding utf8
+                $global:LASTEXITCODE = [int]$env:ADDONS_RESULT
+                return
+            }
             if ($args -join ' ' -ne 'sync') { throw 'Expected uv sync' }
             Set-Content -LiteralPath "$HOME/uv.log" -Value $PWD.Path -Encoding utf8
             # Like the real uv: a program that reports its progress on stderr.
@@ -35,7 +40,7 @@ def run_setup(request, tmp_path):
         exit $LASTEXITCODE
     """
 
-    def run(code=0, mode=""):
+    def run(code=0, mode="", addons=0):
         result = subprocess.run(
             [request.param, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command],
             env={
@@ -45,6 +50,7 @@ def run_setup(request, tmp_path):
                 "TEST_PYTHON": sys.executable,
                 "TEST_MODE": mode,
                 "UV_RESULT": str(code),
+                "ADDONS_RESULT": str(addons),
             },
             cwd=tmp_path,
             capture_output=True,
@@ -150,3 +156,20 @@ def test_empty_profile_gets_a_bom(run_setup, tmp_path):
     run()
     assert profile.read_bytes().startswith(b"\xef\xbb\xbf")
     assert MARKER in profile.read_text(encoding="utf-8-sig")
+
+
+@pytest.mark.parametrize("addons", [0, 1])
+def test_addons_are_installed_again_after_the_sync(run_setup, tmp_path, addons):
+    # uv sync removes them; one that fails doesn't stop the setup (issue #190).
+    repo, run = run_setup
+    (repo / "addons" / "my-scripts").mkdir(parents=True)
+    output = run(addons=addons)
+    assert (tmp_path / "addons.log").exists()
+    assert ("Not every addon could be installed" in output) == bool(addons)
+    assert "Setup complete!" in output
+
+
+def test_without_addons_nothing_is_said_about_them(run_setup, tmp_path):
+    _, run = run_setup
+    assert "Installing addons" not in run()
+    assert not (tmp_path / "addons.log").exists()
