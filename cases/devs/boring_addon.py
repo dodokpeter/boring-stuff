@@ -311,7 +311,7 @@ def delete_clone(folder):
 
     def retry(function, path, _error):
         try:
-            os.chmod(path, stat.S_IWRITE)
+            os.chmod(path, os.stat(path).st_mode | stat.S_IWRITE)
             function(path)
         except OSError:
             pass  # reported below
