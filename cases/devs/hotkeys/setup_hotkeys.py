@@ -108,7 +108,10 @@ def problems(hotkeys):
         found.append(f"Switched off on this device: {', '.join(switched_off)} - remove their hotkeys.")
     missing = missing_commands(hotkeys)
     if missing:
-        found.append(f"Not installed: {', '.join(missing)} - run uv sync (or reinstall Boring Stuff) first.")
+        found.append(
+            f"Not installed: {', '.join(missing)} - run uv sync (or reinstall Boring Stuff) first, "
+            "then uv run boring-addon sync if you have addons."
+        )
     return found
 
 

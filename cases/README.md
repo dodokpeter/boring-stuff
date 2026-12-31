@@ -297,11 +297,15 @@ Boring admin, like the others; `batch` doesn't run them. **An addon runs with
 your rights - add only ones you trust.**
 
 - An addon that uses a command name or a setting that already exists, or
-  needs another version of a package Boring Stuff uses, isn't added.
+  needs another version of a package Boring Stuff uses, isn't added. Neither
+  is one that would stop an addon you already have.
+- If Boring Stuff later gets a command that an addon has too, that addon is
+  no longer installed, and `boring-addon` says so.
 - One that stops working later is reported and skipped; the other commands
   go on.
 - If a new version doesn't work, `update` goes back to the old one.
-- `remove` refuses while the clone has changes that aren't pushed.
+- `remove` refuses while the clone has changes that aren't pushed. If a
+  terminal is open in the clone, close it and run `remove` again.
 - A plain `uv sync` uninstalls the addons. `setup.ps1` installs them again,
   and so does `uv run boring-addon sync`.
 

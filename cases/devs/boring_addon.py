@@ -165,6 +165,20 @@ def check_source(source, others):
         raise AddonError(f"{source.name}: these commands already exist: {', '.join(clashes)}.")
 
 
+def fitting(sources):
+    """(the addons that can be installed together, why the others can't).
+    One that fitted when it was added may not any more: Boring Stuff can have
+    got a command with the same name since."""
+    good, problems = [], []
+    for source in sources:
+        try:
+            check_source(source, good)
+            good.append(source)
+        except AddonError as error:
+            problems.append(str(error))
+    return good, problems
+
+
 # --- git and uv ---------------------------------------------------------------
 
 
@@ -231,15 +245,35 @@ def uninstall(package):
         raise AddonError(f"uv can't uninstall {package}: {result.stderr.strip()}")
 
 
-def load_problem(source):
-    """Why the installed addon doesn't load, or None. Asked in a new Python:
-    this one doesn't see what was installed after it started."""
+@dataclass
+class LoadState:
+    """How loading the installed addons went. The keys are normalized."""
+
+    working: set
+    problems: dict  # package -> why it was skipped
+    crash: str | None = None  # Python itself stopped
+
+    def problem(self, source):
+        """Why `source` doesn't work, or None."""
+        package = normalized(source.package)
+        if self.crash or package in self.working:
+            return self.crash
+        return self.problems.get(package, "it is not installed")
+
+
+def load_state(without=""):
+    """Load the installed addons, except the package `without`. Done in a new
+    Python: this one doesn't see what was installed after it started."""
     code = (
-        "import json; from core.addons import load_addons; loaded = load_addons(warn=False); "
+        "import json, sys; from core import addons; entries = addons.installed_entries(); "
+        "addons.installed_entries = lambda: [entry for entry in entries if entry.dist.name != sys.argv[1]]; "
+        "loaded = addons.load_addons(warn=False); "
         "print(json.dumps({'addons': list(loaded.addons), 'problems': loaded.problems}))"
     )
+    names = [entry.dist.name for entry in installed_entries()]
+    skipped = next((name for name in names if normalized(name) == normalized(without)), without)
     result = subprocess.run(
-        [sys.executable, "-P", "-c", code],
+        [sys.executable, "-P", "-c", code, skipped],
         cwd=ROOT,
         capture_output=True,
         text=True,
@@ -250,24 +284,50 @@ def load_problem(source):
     try:
         loaded = json.loads(result.stdout.strip().splitlines()[-1])
     except (IndexError, ValueError):
-        return (result.stderr.strip().splitlines() or ["Python stopped while loading it"])[-1]
-    package = normalized(source.package)
-    for name, problem in loaded["problems"].items():
-        if normalized(name) == package:
-            return problem
-    if package not in map(normalized, loaded["addons"]):
-        return "it is not installed"
+        return LoadState(set(), {}, (result.stderr.strip().splitlines() or ["Python stopped while loading it"])[-1])
+    problems = {normalized(name): problem for name, problem in loaded["problems"].items()}
+    return LoadState(set(map(normalized, loaded["addons"])), problems)
+
+
+def problem_after_install(source, before):
+    """What is wrong now that `source` is installed, or None. The addons load
+    sorted by name, so a clash can also stop one that worked: `source` is to
+    blame if that one loads without it, and it isn't an old problem."""
+    now = load_state()
+    if problem := now.problem(source):
+        return f"it doesn't load: {problem}"
+    new = {package: problem for package, problem in now.problems.items() if package not in before.problems}
+    if new:
+        alone = load_state(without=source.package).problems
+        for package, problem in new.items():
+            if package not in alone:
+                return f"the addon {package} doesn't load with it: {problem}"
     return None
 
 
 def delete_clone(folder):
-    """Delete an addon's clone; git makes some of its files read-only."""
+    """Delete an addon's clone; git makes some of its files read-only. What
+    another program uses can't be deleted; everything else is."""
 
     def retry(function, path, _error):
-        os.chmod(path, stat.S_IWRITE)
-        function(path)
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            function(path)
+        except OSError:
+            pass  # reported below
 
     shutil.rmtree(folder, onexc=retry)
+    if not folder.exists():
+        return
+    advice = f"run: boring-addon remove {folder.name}" if holds_no_files(folder) else "delete that folder yourself"
+    raise AddonError(
+        f"{folder} couldn't be deleted completely: something is using it, a terminal open in it, say. "
+        f"Close that, then {advice}."
+    )
+
+
+def holds_no_files(folder):
+    return not any(files for _path, _folders, files in os.walk(folder))
 
 
 # --- the commands ---------------------------------------------------------------
@@ -304,19 +364,30 @@ def add(address, yes=False):
         print(f"Look at its code first if you don't know who wrote it: {folder}")
         if not yes and not confirm("Install it?"):
             raise AddonError("Not installed - nothing was added.")
+        others, left_out = fitting(others)
+        print_left_out(left_out)
+        before = load_state()
         if not install([*others, source]):
             raise AddonError("uv couldn't install it (see above) - nothing was added.")
         installed = True
-        if problem := load_problem(source):
-            raise AddonError(f"{source.name} doesn't load: {problem}. It was removed again.")
+        if problem := problem_after_install(source, before):
+            raise AddonError(f"{source.name} was removed again: {problem}.")
     except BaseException:
         if installed:
             uninstall(source.package)
-        delete_clone(folder)
+        try:
+            delete_clone(folder)
+        except AddonError as error:  # say both what went wrong and what is left
+            print(error, file=sys.stderr)
         raise
     print(f"\nAdded {source.name}.")
     print_setup_hint()
     return 0
+
+
+def print_left_out(problems):
+    for problem in problems:
+        print(f"Not installed again - {problem}", file=sys.stderr)
 
 
 def print_setup_hint():
@@ -324,37 +395,42 @@ def print_setup_hint():
 
 
 def update_one(source, others):
-    """Pull and install one addon. If the new version can't be used, the
-    clone goes back to the old one."""
+    """Pull and install one addon together with `others`. If the new version
+    can't be used, the clone goes back to the old one. It is installed even
+    if nothing was pulled: the last update may have stopped halfway."""
     folder = source.folder
     before = git_output(folder, "rev-parse", "HEAD")
+    loaded_before = load_state()
     if git(folder, "pull", "--ff-only", capture=False).returncode != 0:
         raise AddonError(f"{source.name}: git pull failed (see above) - it stays as it was.")
     after = git_output(folder, "rev-parse", "HEAD")
-    if before == after:
-        if load_problem(source) != "it is not installed":
-            print(f"{source.name} is up to date.")
-            return
-    else:
+    if before != after:
         print(git_output(folder, "log", "--oneline", f"{before}..{after}"))
     try:
         new = read_source(folder)
         check_source(new, others)
         if normalized(new.package) != normalized(source.package):
             raise AddonError(f"{source.name} is now the package '{new.package}' - remove it and add it again.")
-        if not install([*others, new]):
-            raise AddonError(f"{source.name}: uv couldn't install the new version (see above).")
-        if problem := load_problem(new):
-            raise AddonError(f"{source.name}: the new version doesn't load: {problem}.")
+        if not install([*fitting(others)[0], new]):
+            raise AddonError(f"{source.name}: uv couldn't install it (see above).")
+        if problem := problem_after_install(new, loaded_before):
+            raise AddonError(f"{source.name}: {problem}.")
     except AddonError as error:
         if before == after:
             raise
         back = git(folder, "reset", "--keep", before)
         if back.returncode != 0:
             raise AddonError(f"{error} Going back to the old version failed too: {back.stderr.strip()}") from None
-        install([*others, source])
+        good, problems = fitting([*others, source])
+        if source not in good:
+            raise AddonError(f"{error} The old version can't be installed either: {problems[-1]}") from None
+        if not install(good):
+            raise AddonError(
+                f"{error} The old version's files are back, but uv couldn't install it (see above) - "
+                "run: uv run boring-addon sync"
+            ) from None
         raise AddonError(f"{error} The old version is back.") from None
-    print(f"Updated {source.name} {new.version}.")
+    print(f"{source.name} is up to date." if before == after else f"Updated {source.name} {new.version}.")
 
 
 def update(name=None):
@@ -366,8 +442,11 @@ def update(name=None):
         print("No addons.")
     failed = [] if name else problems
     for source in chosen:
+        others = [other for other in read_sources()[0] if other.folder != source.folder]
+        if name:  # without a name, each of them reports its own problem
+            print_left_out(fitting(others)[1])
         try:
-            update_one(source, [other for other in read_sources()[0] if other.folder != source.folder])
+            update_one(source, others)
         except AddonError as error:
             failed.append(str(error))
     for text in failed:
@@ -379,13 +458,8 @@ def sync():
     """Install every addon in addons/. One that can't be installed doesn't
     stop the others."""
     sources, failed = read_sources()
-    good = []
-    for source in sources:
-        try:
-            check_source(source, good)
-            good.append(source)
-        except AddonError as error:
-            failed.append(str(error))
+    good, problems = fitting(sources)
+    failed += problems
     if good and not install(good):
         installed = []
         for source in good if len(good) > 1 else []:
@@ -393,8 +467,9 @@ def sync():
                 installed.append(source)
         failed += [f"{source.name}: uv couldn't install it (see above)." for source in good if source not in installed]
         good = installed
+    state = load_state() if good else None
     for source in good:
-        if problem := load_problem(source):
+        if problem := state.problem(source):
             failed.append(f"{source.name} doesn't load: {problem}.")
         else:
             print(f"Installed {source.name}.")
@@ -453,6 +528,10 @@ def remove(name):
     folder = next((path for path in addon_folders() if path.name == name), None)
     if folder is None:
         raise AddonError(f"There is no addon '{name}'.")
+    if holds_no_files(folder):  # left by a delete that couldn't finish
+        delete_clone(folder)
+        print(f"Removed the empty folder {folder}.")
+        return 0
     if work := unsaved_work(folder):
         raise AddonError(
             f"{name} has {' and '.join(work)}, which deleting it would lose. "

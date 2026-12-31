@@ -27,7 +27,8 @@ def commit(folder, message="change"):
 
 @pytest.fixture
 def uv(monkeypatch):
-    """What uv was asked to do. `works` and `problem` say how it goes."""
+    """What uv was asked to do. `works` says if it installs; `problem`, a text
+    or a function(source, the names of what is loaded), why one doesn't load."""
 
     class Uv:
         works = True
@@ -36,16 +37,31 @@ def uv(monkeypatch):
 
     fake = Uv()
     fake.calls = []
+    fake.installed = {}
 
     def install(sources):
         fake.calls.append(["install", *(source.name for source in sources)])
-        return fake.works(sources) if callable(fake.works) else fake.works
+        works = fake.works(sources) if callable(fake.works) else fake.works
+        if works:
+            fake.installed.update({source.package: source for source in sources})
+        return works
+
+    def uninstall(package):
+        fake.calls.append(["uninstall", package])
+        fake.installed.pop(package, None)
+
+    def load_state(without=""):
+        loaded = {package: source for package, source in fake.installed.items() if package != without}
+        found = {
+            package: fake.problem(source, set(loaded)) if callable(fake.problem) else fake.problem
+            for package, source in loaded.items()
+        }
+        problems = {package: problem for package, problem in found.items() if problem}
+        return boring_addon.LoadState(set(loaded) - set(problems), problems)
 
     monkeypatch.setattr(boring_addon, "install", install)
-    monkeypatch.setattr(boring_addon, "uninstall", lambda package: fake.calls.append(["uninstall", package]))
-    monkeypatch.setattr(
-        boring_addon, "load_problem", lambda source: fake.problem(source) if callable(fake.problem) else fake.problem
-    )
+    monkeypatch.setattr(boring_addon, "uninstall", uninstall)
+    monkeypatch.setattr(boring_addon, "load_state", load_state)
     return fake
 
 
@@ -173,6 +189,54 @@ def test_adding_the_same_address_again_only_installs_it(clone, repository, uv, c
     assert uv.calls == [["install", "hello-addon"]] * 2
 
 
+def boring_stuff_gets_the_command(monkeypatch, command):
+    real = boring_addon.taken_commands
+    monkeypatch.setattr(boring_addon, "taken_commands", lambda package: real(package) | {command})
+
+
+@pytest.mark.parametrize("action", ["add", "update"])
+def test_an_addon_that_no_longer_fits_is_not_installed_with_another(clone, repository, uv, monkeypatch, capsys, action):
+    run("add", "-y", repository())
+    other = repository("other")
+    if action == "update":
+        run("add", "-y", other)
+    boring_stuff_gets_the_command(monkeypatch, "hello-addon")
+    uv.calls.clear()
+
+    assert run(*(("add", "-y", other) if action == "add" else ("update", "other"))) == 0
+
+    assert uv.calls == [["install", "other"]]
+    assert "Not installed again - hello-addon: these commands already exist" in capsys.readouterr().err
+
+
+def the_first_one_wins(source, loaded):
+    """my-scripts and a-mail have the same setting; a-mail loads first."""
+    clash = source.name == "my-scripts" and "a-mail" in loaded
+    return "the setting 'mail.sender' already exists" if clash else None
+
+
+@pytest.mark.parametrize("after_uv_sync", [False, True])
+def test_add_is_undone_when_it_stops_another_addon(clone, repository, uv, capsys, after_uv_sync):
+    uv.problem = the_first_one_wins
+    run("add", "-y", repository("my-scripts"))
+    if after_uv_sync:
+        uv.installed.clear()
+
+    assert run("add", "-y", repository("a-mail")) == 1
+
+    assert uv.calls[-1] == ["uninstall", "a-mail"]
+    assert not (clone / "addons" / "a-mail").exists()
+    assert "the addon my-scripts doesn't load with it: the setting 'mail.sender'" in capsys.readouterr().err
+
+
+def test_add_is_not_blamed_for_an_addon_that_never_loads(clone, repository, uv):
+    run("add", "-y", repository("my-scripts"))
+    uv.problem = lambda source, _loaded: "boom" if source.name == "my-scripts" else None
+    uv.installed.clear()  # so its problem is not known before
+
+    assert run("add", "-y", repository("a-mail")) == 0
+
+
 def test_add_refuses_a_folder_that_is_something_else(clone, repository, capsys):
     (clone / "addons" / "hello-addon").mkdir(parents=True)
 
@@ -234,13 +298,67 @@ def test_update_pulls_and_installs(clone, repository, uv, capsys):
     assert "second" in capsys.readouterr().out
 
 
-def test_update_without_changes_installs_nothing(clone, repository, uv, capsys):
+def test_update_without_changes_installs_again(clone, repository, uv, capsys):
     run("add", "-y", repository())
 
     assert run("update", "hello-addon") == 0
 
-    assert uv.calls == [["install", "hello-addon"]]
+    assert uv.calls == [["install", "hello-addon"]] * 2
     assert "up to date" in capsys.readouterr().out
+
+
+def test_update_without_changes_reports_an_addon_that_does_not_load(clone, repository, uv, capsys):
+    run("add", "-y", repository())
+    uv.problem = "boom"
+
+    assert run("update") == 1
+
+    captured = capsys.readouterr()
+    assert "up to date" not in captured.out
+    assert "it doesn't load: boom" in captured.err
+
+
+def test_an_update_that_stops_another_addon_goes_back(clone, repository, uv, capsys):
+    source = repository("a-mail")
+    run("add", "-y", source)
+    run("add", "-y", repository("my-scripts"))
+    (source / "clash.txt").write_text("x", encoding="utf-8")
+    commit(source, "second")
+    folder = clone / "addons" / "a-mail"
+    uv.problem = lambda one, loaded: the_first_one_wins(one, loaded) if (folder / "clash.txt").exists() else None
+
+    assert run("update", "a-mail") == 1
+
+    assert not (folder / "clash.txt").exists()
+    assert "The old version is back" in capsys.readouterr().err
+
+
+def test_an_old_clash_does_not_block_an_update(clone, repository, uv):
+    source = repository("a-mail")
+    run("add", "-y", source)
+    run("add", "-y", repository("my-scripts"))
+    uv.problem = the_first_one_wins
+    (source / "new.txt").write_text("x", encoding="utf-8")
+    commit(source, "second")
+
+    assert run("update", "a-mail") == 0
+
+    assert (clone / "addons" / "a-mail" / "new.txt").exists()
+
+
+def test_an_old_version_that_uv_can_not_install_is_not_called_back(clone, repository, uv, capsys):
+    source = repository()
+    run("add", "-y", source)
+    (source / "bad.txt").write_text("x", encoding="utf-8")
+    commit(source, "second")
+    uv.works = False
+
+    assert run("update") == 1
+
+    assert not (clone / "addons" / "hello-addon" / "bad.txt").exists()
+    error = capsys.readouterr().err
+    assert "The old version is back" not in error
+    assert "boring-addon sync" in error
 
 
 def test_an_update_that_does_not_load_goes_back(clone, repository, uv, capsys):
@@ -249,7 +367,7 @@ def test_an_update_that_does_not_load_goes_back(clone, repository, uv, capsys):
     (source / "bad.txt").write_text("x", encoding="utf-8")
     commit(source, "second")
     folder = clone / "addons" / "hello-addon"
-    uv.problem = lambda _source: "boom" if (folder / "bad.txt").exists() else None
+    uv.problem = lambda _source, _loaded: "boom" if (folder / "bad.txt").exists() else None
 
     assert run("update") == 1
 
@@ -375,6 +493,65 @@ def test_remove_names_the_ignored_files(clone, repository, monkeypatch, capsys):
 
     line = next(line for line in capsys.readouterr().out.splitlines() if "Git ignores" in line)
     assert line.endswith(": .env")
+
+
+@pytest.fixture
+def in_use(monkeypatch):
+    """in_use(folder): it can't be deleted, only what is in it - as on Windows
+    while a terminal is open in it. Returns a function that ends that."""
+    real = boring_addon.os.rmdir
+    held = set()
+
+    def rmdir(path, *arguments, **options):
+        # Where rmtree works with file descriptors it passes only a name.
+        if Path(path).name in held:
+            raise PermissionError(13, "in use", str(path))
+        return real(path, *arguments, **options)
+
+    monkeypatch.setattr(boring_addon.os, "rmdir", rmdir)
+
+    def hold(name):
+        held.add(name)
+        return held.clear
+
+    return hold
+
+
+def test_remove_of_a_clone_that_is_in_use_can_be_finished_later(clone, repository, in_use, monkeypatch, capsys):
+    run("add", "-y", repository())
+    folder = clone / "addons" / "hello-addon"
+    release = in_use("hello-addon")
+    answer(monkeypatch, "y")
+
+    assert run("remove", "hello-addon") == 1
+
+    assert list(folder.iterdir()) == []
+    assert "run: boring-addon remove hello-addon" in capsys.readouterr().err
+    release()
+    assert run("remove", "hello-addon") == 0
+    assert not folder.exists()
+
+
+def test_add_without_a_yes_while_the_clone_is_in_use(clone, repository, in_use, monkeypatch, capsys):
+    in_use("hello-addon")
+    answer(monkeypatch, "n")
+
+    assert run("add", repository()) == 1
+
+    error = capsys.readouterr().err
+    assert "nothing was added" in error
+    assert "run: boring-addon remove hello-addon" in error
+
+
+# --- loading the addons in a new Python ---------------------------------------------------
+
+
+def test_the_load_state_comes_from_a_new_python():
+    state = boring_addon.load_state(without="nothing")
+
+    assert state.crash is None
+    source = boring_addon.Source(Path("x"), "not-there", "1", {})
+    assert state.problem(source) == "it is not installed"
 
 
 # --- what uv is asked to do -------------------------------------------------------------
