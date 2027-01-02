@@ -7,6 +7,7 @@
 #   .\setup\new-computer.ps1 -RestoreFrom OLD-PC       ... and the settings of OLD-PC (config-backup)
 #   .\setup\new-computer.ps1 -Integrations taskbar,explorer-menu,hotkeys,vocab,leadsAT,leadsSK,leadsESA,batch
 #   .\setup\new-computer.ps1 -SkipPrograms             without winget
+#   .\setup\new-computer.ps1 -Addons https://github.com/me/my-scripts.git    ... and addons (boring-addon)
 #
 # Windows blocks scripts until you allow them, so on a new computer start it
 # with the policy lifted for this one run (nothing is changed for good):
@@ -17,9 +18,11 @@
 #      use. Installed ones are left alone (--no-upgrade). winget asks you
 #      to accept the package agreements.
 #   2. setup.ps1 - uv sync, ~\.boring-stuff, the 'boring' profile function.
-#   3. config-backup --restore --from <computer>, with -RestoreFrom. It
+#   3. boring-addon add <address> for each of -Addons. It asks before
+#      installing one. -Integrations can then name their targets too.
+#   4. config-backup --restore --from <computer>, with -RestoreFrom. It
 #      asks for cloud.folder if not set, and before overwriting a file.
-#   4. The Windows integration: boring-setup <target> for each of
+#   5. The Windows integration: boring-setup <target> for each of
 #      -Integrations ("batch" is batch-schedule). Restored settings come
 #      first, so hotkeys, vocab and the leads commands use them.
 
@@ -28,14 +31,18 @@ param(
     [switch]$DryRun,
     [switch]$SkipPrograms,
     [string]$RestoreFrom = "",
-    [string[]]$Integrations = @("taskbar", "explorer-menu")
+    [string[]]$Integrations = @("taskbar", "explorer-menu"),
+    [string[]]$Addons = @()
 )
 
 # A comma list arrives as one string through powershell -File: split it here.
 $known = @("taskbar", "explorer-menu", "hotkeys", "vocab", "leadsAT", "leadsSK", "leadsESA", "batch")
 $Integrations = @($Integrations | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $unknown = @($Integrations | Where-Object { $known -notcontains $_ })
-if ($unknown.Count -gt 0) {
+$Addons = @($Addons | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+# An addon can bring targets of its own: boring-setup checks those names.
+$hasAddons = $Addons.Count -gt 0 -or (Get-ChildItem -LiteralPath (Join-Path (Split-Path -Parent $PSScriptRoot) "addons") -Directory -ErrorAction SilentlyContinue)
+if ($unknown.Count -gt 0 -and -not $hasAddons) {
     Write-Host "Unknown -Integrations: $($unknown -join ', '). Use any of: $($known -join ', ')." -ForegroundColor Red
     exit 2
 }
@@ -96,6 +103,10 @@ try {
     Invoke-Step "Boring Stuff (setup.ps1)" ".\setup.ps1" {
         & (Join-Path $repo "setup.ps1")
         if ($null -eq $LASTEXITCODE) { $global:LASTEXITCODE = 0 }
+    }
+
+    foreach ($addon in $Addons) {
+        Invoke-Step -Optional "Addon" "uv run boring-addon add $addon" { uv run boring-addon add $addon }
     }
 
     if ($RestoreFrom) {

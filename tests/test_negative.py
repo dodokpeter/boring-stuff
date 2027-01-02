@@ -1,5 +1,8 @@
+import struct
+from pathlib import Path
+
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 
 from cases.pictures import negative
 
@@ -37,6 +40,71 @@ def test_converts_rgba_images_before_inverting(tmp_path):
     out_path = tmp_path / "negative" / "pic.png"
     inverted = Image.open(out_path)
     assert inverted.convert("RGB").getpixel((0, 0)) == (245, 235, 225)
+
+
+def test_inverts_a_phone_photo_in_its_display_orientation(tmp_path):
+    photo = tmp_path / "portrait.jpg"
+    image = Image.new("L", (64, 32), 0)
+    image.paste(255, (32, 0, 64, 32))
+    exif = Image.Exif()
+    exif[0x0112] = 6  # Rotate 90 degrees clockwise: the dark half goes on top.
+    image.save(photo, exif=exif)
+    original = photo.read_bytes()
+
+    negative.main([str(photo)])
+
+    with Image.open(tmp_path / "negative" / photo.name) as result:
+        assert result.size == (32, 64)
+        assert result.getpixel((16, 8)) > 240
+        assert result.getpixel((16, 56)) < 15
+        assert result.getexif().get(0x0112) in (None, 1)
+    assert photo.read_bytes() == original
+
+
+@pytest.mark.parametrize("filename", ["broken.jpg", "broken.png"])
+def test_a_damaged_picture_does_not_stop_the_folder_run(tmp_path, monkeypatch, capsys, filename):
+    broken = tmp_path / filename
+    good = tmp_path / "good.png"
+    Image.new("RGB", (128, 128)).save(broken)
+    data = broken.read_bytes()
+    if broken.suffix == ".jpg":
+        broken.write_bytes(data[:-30])
+    else:
+        # End the first IDAT after one byte, then give Pillow an invalid chunk name.
+        start = data.index(b"IDAT")
+        broken.write_bytes(data[: start - 4] + (1).to_bytes(4, "big") + data[start : start + 5] + bytes(12))
+    with Image.open(broken) as image:
+        assert image.size == (128, 128)  # The header opens. Decoding the pixels fails.
+    Image.new("RGB", (4, 4)).save(good)
+    # Process the broken file first regardless of filesystem ordering.
+    iterdir = Path.iterdir
+    monkeypatch.setattr(Path, "iterdir", lambda path: iter([broken, good]) if path == tmp_path else iterdir(path))
+
+    negative.main([str(tmp_path)])
+
+    assert f"Skipping {filename}" in capsys.readouterr().out
+    assert not (tmp_path / "negative" / broken.name).exists()
+    assert (tmp_path / "negative" / good.name).exists()
+
+
+def test_skips_malformed_binary_metadata(tmp_path, monkeypatch, capsys):
+    photo = tmp_path / "broken.jpg"
+    Image.new("RGB", (4, 4)).save(photo)
+
+    def bad_metadata(image, *, in_place):
+        raise struct.error("incomplete metadata")
+
+    monkeypatch.setattr(ImageOps, "exif_transpose", bad_metadata)
+    assert negative.invert_one(photo, tmp_path / "negative") is False
+    assert "Skipping broken.jpg: incomplete metadata" in capsys.readouterr().out
+
+
+def test_skips_an_image_that_cannot_be_saved_with_its_extension(tmp_path, capsys):
+    photo = tmp_path / "photo.unknown"
+    Image.new("RGB", (4, 4)).save(photo, format="PNG")
+
+    assert negative.invert_one(photo, tmp_path / "negative") is False
+    assert "Skipping photo.unknown" in capsys.readouterr().out
 
 
 def test_skips_non_image_files_instead_of_crashing(tmp_path, capsys):

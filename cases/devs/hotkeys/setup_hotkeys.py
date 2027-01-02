@@ -29,13 +29,12 @@ import argparse
 import os
 import subprocess
 import sys
-from importlib import metadata
 from pathlib import Path
 
 from core.configuration.settings import describe_hotkey, parse_hotkey, read, setting
 from core.configuration.user_conf import config_directory, load_config
 from core.hotkey_labels import SCRIPT_NAME
-from core.policy import DISTRIBUTION, is_allowed
+from core.policy import is_allowed, windowed_commands
 from core.wrappers import command_path, missing_commands
 
 HOTKEYS = setting("hotkeys")
@@ -62,16 +61,6 @@ def shortcut_path():
 def configured_hotkeys():
     """{command: hotkey} from the config; {} when none are set."""
     return dict(read(load_config(None), "hotkeys") or {})
-
-
-def windowed_commands():
-    """The commands that open a window of their own (gui_scripts) - they're
-    started as they are, not hidden."""
-    return {
-        entry.name
-        for entry in metadata.entry_points(group="gui_scripts")
-        if entry.dist is not None and entry.dist.name == DISTRIBUTION
-    }
 
 
 def ahk_string(text):
@@ -119,7 +108,10 @@ def problems(hotkeys):
         found.append(f"Switched off on this device: {', '.join(switched_off)} - remove their hotkeys.")
     missing = missing_commands(hotkeys)
     if missing:
-        found.append(f"Not installed: {', '.join(missing)} - run uv sync (or reinstall Boring Stuff) first.")
+        found.append(
+            f"Not installed: {', '.join(missing)} - run uv sync (or reinstall Boring Stuff) first, "
+            "then uv run boring-addon sync if you have addons."
+        )
     return found
 
 

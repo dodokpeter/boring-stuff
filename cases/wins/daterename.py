@@ -8,6 +8,10 @@
 #                                       files without it fall back to the
 #                                       modification time and are counted
 #                                       in the summary
+# daterename --sent <file|folder>      date = when the .msg email was sent;
+#                                       on a folder, only .msg files are
+#                                       renamed. An email without a sent date
+#                                       is left alone (issue #188)
 # daterename --dry-run ...             print "old -> new", rename nothing
 #
 # On a folder, every file directly in it is renamed (not recursively).
@@ -45,6 +49,11 @@ EXIF_DATE_FORMAT = "%Y:%m:%d %H:%M:%S"
 SOURCE_MODIFIED = "modified"
 SOURCE_CREATED = "created"
 SOURCE_EXIF = "exif"
+SOURCE_SENT = "sent"
+
+
+class NoSentDate(Exception):
+    """The email was never sent (a draft), so it has no sent date."""
 
 
 def load_format():
@@ -96,8 +105,35 @@ def exif_time(path):
         return None
 
 
+def is_email(path):
+    return path.suffix.lower() == ".msg"
+
+
+def sent_time(path):
+    """When the .msg email was sent, in local time. Raises NoSentDate for a
+    draft or an empty date, and OSError for a file that can't be read as an
+    email."""
+    import extract_msg
+    from extract_msg.null_date import NullDate
+
+    try:
+        message = extract_msg.Message(str(path), delayAttachments=True)
+        try:
+            sent = message.date
+        finally:
+            message.close()  # Windows can't rename an open file
+    except Exception as error:  # extract_msg raises many types for a broken file
+        raise OSError(f"can't be read as an email: {error}") from error
+    # An empty date is a NullDate (year 4500), or the start of Windows time.
+    if sent is None or isinstance(sent, NullDate) or sent.year <= 1601:
+        raise NoSentDate
+    return sent.astimezone().replace(tzinfo=None) if sent.tzinfo else sent
+
+
 def date_for(path, source):
     """Return (date, used_fallback) for `path` under the given source."""
+    if source == SOURCE_SENT:
+        return sent_time(path), False
     if source == SOURCE_CREATED:
         return created_time(path), False
     if source == SOURCE_EXIF:
@@ -108,19 +144,23 @@ def date_for(path, source):
     return modified_time(path), False
 
 
-def files_to_rename(target):
+def files_to_rename(target, source=SOURCE_MODIFIED):
     if target.is_file():
         return [target]
     return sorted(
-        (p for p in target.iterdir() if p.is_file() and p.name.lower() not in SKIPPED_NAMES),
+        (
+            p
+            for p in target.iterdir()
+            if p.is_file() and p.name.lower() not in SKIPPED_NAMES and (source != SOURCE_SENT or is_email(p))
+        ),
         key=lambda p: p.name.lower(),
     )
 
 
 def rename_files(files, source, date_format, dry_run=False):
     """Rename `files` and return a summary dict with renamed / skipped /
-    failed / exif_fallback counts."""
-    summary = {"renamed": 0, "skipped": 0, "failed": 0, "exif_fallback": 0}
+    failed / exif_fallback / no_sent_date counts."""
+    summary = {"renamed": 0, "skipped": 0, "failed": 0, "exif_fallback": 0, "no_sent_date": 0}
     for path in files:
         if has_date_prefix(path.name, date_format):
             print(f"Skipped (already dated): {path.name}")
@@ -131,6 +171,10 @@ def rename_files(files, source, date_format, dry_run=False):
             target = unique_path(path.with_name(f"{date.strftime(date_format)}_{path.name}"))
             if not dry_run:
                 path.rename(target)
+        except NoSentDate:
+            print(f"Not renamed (no sent date): {path.name}")
+            summary["no_sent_date"] += 1
+            continue
         except OSError as error:
             print(f"Failed: {path.name} ({error})")
             summary["failed"] += 1
@@ -148,6 +192,9 @@ def format_summary(summary, dry_run=False):
     if summary["exif_fallback"]:
         noun = "file" if summary["exif_fallback"] == 1 else "files"
         text += f"\n{summary['exif_fallback']} {noun} without EXIF, used file modification time."
+    if summary["no_sent_date"]:
+        noun = "email" if summary["no_sent_date"] == 1 else "emails"
+        text += f"\n{summary['no_sent_date']} {noun} without a sent date, not renamed."
     return text
 
 
@@ -158,6 +205,9 @@ def main(argv=None):
     source_group = parser.add_mutually_exclusive_group()
     source_group.add_argument("--created", action="store_true", help="use the file creation time")
     source_group.add_argument("--exif", action="store_true", help="use the photo EXIF date (else modification time)")
+    source_group.add_argument(
+        "--sent", action="store_true", help="use the date a .msg email was sent (only .msg files)"
+    )
     parser.add_argument("--dry-run", action="store_true", help="print the new names without renaming anything")
     parser.add_argument("path", nargs="+", help="a file, or a folder whose files to rename")
     args = parser.parse_args(argv)
@@ -167,8 +217,14 @@ def main(argv=None):
         print(f"'{target}' does not exist.")
         sys.exit(1)
 
-    source = SOURCE_CREATED if args.created else SOURCE_EXIF if args.exif else SOURCE_MODIFIED
-    summary = rename_files(files_to_rename(target), source, load_format(), dry_run=args.dry_run)
+    if args.sent:
+        source = SOURCE_SENT
+    else:
+        source = SOURCE_CREATED if args.created else SOURCE_EXIF if args.exif else SOURCE_MODIFIED
+    if source == SOURCE_SENT and target.is_file() and not is_email(target):
+        print(f"'{target}' is not a .msg file.")
+        sys.exit(1)
+    summary = rename_files(files_to_rename(target, source), source, load_format(), dry_run=args.dry_run)
     print(format_summary(summary, dry_run=args.dry_run))
     if summary["failed"]:
         sys.exit(1)

@@ -7,6 +7,7 @@
 # negative <folder>    invert every picture in the folder
 
 import argparse
+import struct
 from pathlib import Path
 
 from PIL import Image, ImageOps, UnidentifiedImageError
@@ -17,22 +18,24 @@ from core.stats import record_usage
 
 def invert_one(path, output_dir):
     """Invert the image at `path` and save it into output_dir (creating it
-    if needed). Returns True if it was a valid image, False (with a
+    if needed). Returns True if the negative was saved, False (with a
     message printed) otherwise."""
     try:
-        im = Image.open(path)
-    except (UnidentifiedImageError, OSError):
+        with Image.open(path) as im:
+            ImageOps.exif_transpose(im, in_place=True)
+            # ImageOps.invert only supports "L" (greyscale) and "RGB" - RGBA and
+            # palette ("P") images need converting first, which drops any alpha.
+            if im.mode not in ("L", "RGB"):
+                im = im.convert("RGB")
+            im_invert = ImageOps.invert(im)
+        output_dir.mkdir(exist_ok=True)
+        im_invert.save(output_dir / path.name)
+    except UnidentifiedImageError:
         print(f"Skipping {path.name}: not an image file")
         return False
-
-    # ImageOps.invert only supports "L" (greyscale) and "RGB" - RGBA and
-    # palette ("P") images need converting first, which drops any alpha.
-    if im.mode not in ("L", "RGB"):
-        im = im.convert("RGB")
-
-    im_invert = ImageOps.invert(im)
-    output_dir.mkdir(exist_ok=True)
-    im_invert.save(output_dir / path.name)
+    except (OSError, ValueError, KeyError, SyntaxError, struct.error, Image.DecompressionBombError) as error:
+        print(f"Skipping {path.name}: {error}")
+        return False
     print(f"Picture {path.name} was changed to negative")
     return True
 

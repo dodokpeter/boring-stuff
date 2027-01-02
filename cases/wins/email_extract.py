@@ -1,8 +1,18 @@
 #! python3
-# email-extract - process .msg email files dropped (via drag-and-drop from
-# Outlook into a real Explorer folder window - Outlook has no supported way
-# to add a right-click item, and a taskbar/.lnk drop target refuses the
-# drag) into a configured folder:
+# email-extract - create PDF files from the attachments of .msg email files.
+#
+# email-extract <file.msg|folder> (issue #188) works in place: the PDFs are
+# created next to the emails, and the .msg files stay as they are.
+#   - each PDF attachment is saved as "<.msg name>_<attachment name>.pdf"
+#   - the image attachments of one email are combined into
+#     "<.msg name>_images.pdf"
+# On a folder, every .msg directly in it is processed (not recursively).
+# Running it again creates no duplicates, and nothing is ever overwritten.
+#
+# email-extract without an argument processes the emails dropped (via
+# drag-and-drop from Outlook into a real Explorer folder window - Outlook has
+# no supported way to add a right-click item, and a taskbar/.lnk drop target
+# refuses the drag) into a configured folder:
 #   - a PDF attachment is saved into the output folder
 #   - image attachments are saved into the output folder, and also combined
 #     into one PDF
@@ -14,9 +24,6 @@
 # "processed" subfolder (not deleted), renamed to
 # "<yyyy-mm-dd processed> <sender name> <yyyy-mm-dd sent> <subject>.msg".
 #
-# Run command:
-#   email-extract
-#
 # Configuration (in ~/.boring-stuff/BoringStuff.yml) - prompted for and
 # saved automatically on first run if missing:
 #   outlook:
@@ -27,13 +34,15 @@ import hashlib
 import re
 import shutil
 import sys
+import time
+import unicodedata
 from datetime import datetime
 from io import BytesIO
 from pathlib import Path
 
 import extract_msg
 import requests
-from PIL import Image
+from PIL import Image, ImageOps
 
 from core.configuration.settings import check_folder_name, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
@@ -48,6 +57,12 @@ PROCESSED_SUBFOLDER_NAME = "processed"
 
 PDF_EXTENSIONS = {".pdf"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp"}
+
+# Longest full path of a PDF created next to an email: Windows' 259
+# characters, minus room for a " (99)" suffix.
+MAX_PDF_PATH = 254
+# How much of the attachment's name is kept when the .msg name is very long.
+MIN_ATTACHMENT_NAME = 20
 
 INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PDF_LINK_PATTERN = re.compile(r'https?://\S+?\.pdf(?=[\s"\'<>)]|$)', re.IGNORECASE)
@@ -144,6 +159,34 @@ def save_pdf_attachment(attachment, output_dir, base_name):
     return save_bytes_if_new(attachment.data, output_dir, base_name, ".pdf")
 
 
+def open_as_page(source):
+    """The image in `source` (a path or a file object) ready for a PDF page:
+    turned the way the camera held it, and on a white background - a PDF
+    page has no transparency, and dropping it can turn the page black."""
+    with Image.open(source) as image:
+        image = ImageOps.exif_transpose(image)
+        if image.has_transparency_data:
+            image = image.convert("RGBA")
+            page = Image.new("RGB", image.size, "white")
+            page.paste(image, mask=image.getchannel("A"))
+            return page
+        return image.convert("RGB")
+
+
+def images_to_pdf(images):
+    """One PDF with a page for each image. Its dates are fixed, because
+    Pillow would write the current time - the same images must always give
+    the same bytes, or a repeated run couldn't tell it already has them."""
+    epoch = time.gmtime(0)
+    buffer = BytesIO()
+    try:
+        images[0].save(buffer, format="PDF", save_all=True, append_images=images[1:], creationDate=epoch, modDate=epoch)
+    finally:
+        for image in images:
+            image.close()
+    return buffer.getvalue()
+
+
 def save_images_and_build_pdf(image_attachments, output_dir, base_name):
     """Save each image attachment (deduped against existing output
     content), and also combine all of them into a single PDF (via Pillow -
@@ -154,15 +197,8 @@ def save_images_and_build_pdf(image_attachments, output_dir, base_name):
         suffix = Path(attachment.getFilename() or "").suffix.lower() or ".jpg"
         image_results.append(save_bytes_if_new(attachment.data, output_dir, base_name, suffix))
 
-    opened = [Image.open(path).convert("RGB") for path, _is_new in image_results]
-    try:
-        buffer = BytesIO()
-        opened[0].save(buffer, format="PDF", save_all=True, append_images=opened[1:])
-    finally:
-        for image in opened:
-            image.close()
-
-    pdf_result = save_bytes_if_new(buffer.getvalue(), output_dir, base_name, ".pdf")
+    pdf_data = images_to_pdf([open_as_page(path) for path, _is_new in image_results])
+    pdf_result = save_bytes_if_new(pdf_data, output_dir, base_name, ".pdf")
     return image_results, pdf_result
 
 
@@ -223,17 +259,165 @@ def process_message_file(msg_path, output_dir):
         msg.close()
 
 
+# --- in place: PDFs next to the emails (issue #188) --------------------------
+
+
+def attachment_stem(attachment):
+    """The attachment's file name without its folder and extension. The name
+    comes from the sender, so nothing in it may lead to another folder, and
+    invisible characters (a right-to-left override can fake an extension)
+    are dropped."""
+    name = re.split(r"[\\/]", attachment.getFilename() or "")[-1]
+    name = "".join(c for c in name if not unicodedata.category(c).startswith("C"))
+    return sanitize_filename_part(name.rpartition(".")[0]).rstrip(". ") or "unnamed"
+
+
+def pdf_path_for(msg_path, name):
+    """<folder of the .msg>/<.msg name>_<name>.pdf, shortened if the full
+    path would be too long for Windows - the attachment's name first."""
+    room = max(MAX_PDF_PATH - len(str(msg_path.parent)) - len("\\_.pdf"), 2 * MIN_ATTACHMENT_NAME)
+    msg_name = msg_path.stem
+    name = name[: max(room - len(msg_name), MIN_ATTACHMENT_NAME)].rstrip(". ")
+    msg_name = msg_name[: room - len(name)]
+    return msg_path.with_name(f"{msg_name}_{name}.pdf")
+
+
+def save_without_overwriting(data, target):
+    """Write `data` to `target`, or to its first free "(N)" variant. If one
+    of those already has exactly this content, nothing is written. Returns
+    (path, is_new). Creating the file fails if it exists, so two runs at once
+    (Explorer starts one per selected file) can't overwrite each other."""
+    candidate = target
+    number = 0
+    while True:
+        try:
+            file = open(candidate, "xb")
+        except FileExistsError:
+            if candidate.is_file() and candidate.read_bytes() == data:
+                return candidate, False
+            number += 1
+            candidate = target.with_name(f"{target.stem} ({number}){target.suffix}")
+            continue
+        try:
+            with file:
+                file.write(data)
+        except OSError:
+            candidate.unlink(missing_ok=True)  # don't leave half a PDF behind
+            raise
+        return candidate, True
+
+
+def attachment_data(attachment):
+    data = attachment.data
+    if not isinstance(data, bytes):
+        raise ValueError("the attachment has no file content")
+    return data
+
+
+def extract_next_to(msg_path):
+    """Create the PDFs of one .msg next to it. Returns (created, existing,
+    errors) - paths, paths and messages. One bad attachment doesn't stop the
+    others."""
+    created, existing, errors = [], [], []
+
+    def save(data, name):
+        path, is_new = save_without_overwriting(data, pdf_path_for(msg_path, name))
+        (created if is_new else existing).append(path)
+        print(f"  Saved: {path.name}" if is_new else f"  Already there: {path.name}")
+
+    def failed(what, error):
+        errors.append(f"{what}: {error}")
+        print(f"  Failed: {what} ({error})")
+
+    msg = extract_msg.Message(str(msg_path))
+    try:
+        images = []
+        for attachment in msg.attachments:
+            kind = classify_attachment(attachment)
+            if kind is None:
+                continue
+            name = attachment_stem(attachment)
+            try:
+                data = attachment_data(attachment)
+                if kind == "pdf":
+                    save(data, name)
+                else:
+                    images.append(open_as_page(BytesIO(data)))
+            except Exception as error:  # noqa: BLE001 - whatever the sender attached, go on with the rest
+                failed(name, error)
+        if images:
+            try:
+                save(images_to_pdf(images), "images")
+            except Exception as error:  # noqa: BLE001
+                failed("images", error)
+    finally:
+        msg.close()
+    return created, existing, errors
+
+
+def extract_in_place(source):
+    """Create PDFs next to one .msg, or next to every .msg in a folder.
+    Returns whether everything worked."""
+    if source.is_dir():
+        message_files = sorted(p for p in source.iterdir() if p.is_file() and p.suffix.lower() == ".msg")
+    elif source.suffix.lower() == ".msg":
+        message_files = [source]
+    else:
+        print(f"'{source}' is not a .msg file.")
+        return False
+    if not message_files:
+        print(f"No .msg files found in {source}")
+        return True
+
+    created_count = existing_count = 0
+    empty, failed = [], []
+    for msg_path in message_files:
+        print(f"Processing: {msg_path.name}")
+        try:
+            created, existing, errors = extract_next_to(msg_path)
+        except Exception as error:  # noqa: BLE001 - one bad .msg shouldn't stop the rest of the batch
+            print(f"  Failed: {error}")
+            failed.append(msg_path.name)
+            continue
+        created_count += len(created)
+        existing_count += len(existing)
+        if errors:
+            failed.append(msg_path.name)
+        elif not created and not existing:
+            print("  No PDF or image attachment.")
+            empty.append(msg_path.name)
+
+    print()
+    print(f"Emails: {len(message_files)}. PDFs created: {created_count}, already there: {existing_count}.")
+    for title, names in (("Without a PDF or image attachment", empty), ("Failed", failed)):
+        if names:
+            print(f"{title}: {len(names)}")
+            for name in names:
+                print(f"  {name}")
+    print(f"Folder: {source if source.is_dir() else source.parent}")
+    return not failed
+
+
 def main(argv=None):
     ensure_allowed("email-extract")
     record_usage("email-extract")
-    parser = argparse.ArgumentParser(description="Process .msg email files from the configured drop folder")
+    parser = argparse.ArgumentParser(description="Create PDF files from the attachments of .msg email files")
     parser.add_argument(
-        "msg_path",
+        "path",
         nargs="?",
-        help="a .msg file to move into the drop folder before processing (e.g. from the Explorer context menu) "
-        "- optional, otherwise just processes whatever's already in the drop folder",
+        help="a .msg file, or a folder with .msg files - the PDFs are created next to them "
+        "(without it: process the emails in the configured drop folder)",
     )
     args = parser.parse_args(argv)
+
+    if args.path:
+        source = Path(args.path).resolve()
+        if not source.exists():
+            print(f"'{source}' does not exist.")
+            sys.exit(1)
+        if not extract_in_place(source):
+            sys.exit(1)
+        return
 
     try:
         folder_name = load_config_value(
@@ -260,16 +444,6 @@ def main(argv=None):
     print(f"Output folder:    {output_dir}")
     print(f"Processed folder: {processed_dir}")
     print()
-
-    if args.msg_path:
-        source = Path(args.msg_path).resolve()
-        if not source.exists():
-            print(f"'{source}' does not exist.")
-            sys.exit(1)
-        target = unique_path(drop_dir / source.name)
-        shutil.move(str(source), str(target))
-        print(f"Moved: {source}")
-        print(f"   -> {target}")
 
     message_files = find_message_files(drop_dir)
     if not message_files:

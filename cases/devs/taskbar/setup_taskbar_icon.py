@@ -24,7 +24,6 @@ import argparse
 import os
 import shutil
 import sys
-from importlib.metadata import entry_points
 from pathlib import Path
 
 import pythoncom
@@ -36,6 +35,7 @@ import win32com.shell.shellcon as shellcon
 from cases.devs.taskbar import weekly_top
 from core.hotkey_labels import active_hotkeys, hotkey_label, in_parentheses
 from core.icon import generate_icon as _generate_icon
+from core.policy import windowed_commands
 from core.wrappers import (
     Wrapper,
     command_path,
@@ -193,11 +193,6 @@ def make_separator():
     return link
 
 
-def gui_commands():
-    """The windowed apps ([project.gui-scripts]): started from their .exe."""
-    return {entry.name for entry in entry_points(group="gui_scripts") if entry.value.startswith("cases.")}
-
-
 def top_target(command, gui):
     if command in gui:
         return f"{command}.exe"
@@ -230,7 +225,7 @@ def register_jump_list(top=None):
     """Register the Jump List; `top` defaults to the saved weekly top
     commands."""
     top = weekly_top.saved_top() if top is None else top
-    gui = gui_commands()
+    gui = windowed_commands()
     write_top_wrappers(top, gui)
     dest_list = pythoncom.CoCreateInstance(
         shell.CLSID_DestinationList, None, pythoncom.CLSCTX_INPROC_SERVER, shell.IID_ICustomDestinationList

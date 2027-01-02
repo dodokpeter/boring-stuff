@@ -395,7 +395,29 @@ def test_register_all_puts_summarize_on_document_types_only():
 
 def test_msg_has_summarize_alongside_extract_email():
     names = [name for name, _label, _bat in setup_explorer_menu.FILE_ONLY_ITEMS_BY_EXTENSION[".msg"]]
-    assert names == ["EmailExtract", "Summarizator"]
+    assert names == ["DateRenameSent", "EmailExtract", "Summarizator"]
+
+
+def test_email_items_are_on_folders_and_msg_files_only():
+    setup_explorer_menu.register_all()
+
+    folder = "Software\\Classes\\Directory\\shell\\BoringTest\\shell"
+    msg = "Software\\Classes\\SystemFileAssociations\\.msg\\shell\\BoringTestByType\\shell"
+    for name in ("DateRenameSent", "EmailExtract"):
+        assert key_exists(f"{folder}\\{name}")
+        assert key_exists(f"{msg}\\{name}")
+        assert not key_exists(f"Software\\Classes\\*\\shell\\BoringTest\\shell\\{name}")
+    assert 'daterename.exe" --sent "%~1"' in wrapper_path("run_daterename_sent.bat").read_text(encoding="utf-8")
+
+
+def test_the_submenu_stays_with_more_than_15_selected_files():
+    # Explorer drops a verb without this above 15 files - confirmed for real.
+    setup_explorer_menu.register_all()
+
+    assert read_named_value("Software\\Classes\\Directory\\shell\\BoringTest", "MultiSelectModel") == "Player"
+    for extension in (".msg", ".jpg"):
+        key = setup_explorer_menu.system_file_association_key(extension)
+        assert read_named_value(f"Software\\Classes\\{key}\\shell\\BoringTestByType", "MultiSelectModel") == "Player"
 
 
 def test_uninstall_removes_the_summarize_item():

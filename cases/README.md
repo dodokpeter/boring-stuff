@@ -100,10 +100,12 @@ part programmatically.
 A "Boring" submenu, on files: `move-to` (share/output), `daterename` plus
 `negative`, `shrink` (pictures and videos), `mp4to3`, `splitfiles`
 (`.mp4`, `.pdf`), `email-extract`, `summarizator` (documents), `epubconvert`
-(`.epub`) and `daterename --exif` (the last 8 only appear
-on their relevant file types);
-on folders: `move-to` (share/output), `makezip`, `joinfiles` and
-`daterename` (both modes).
+(`.epub`), `daterename --exif` and `daterename --sent` (`.msg`) (the last 9
+only appear on their relevant file types);
+on folders: `move-to` (share/output), `makezip`, `joinfiles`,
+`daterename` (all three modes) and `email-extract`.
+With several files selected, Windows starts the command once per file, each
+in its own window - for a folder of e-mails, right-click the folder instead.
 Registered under `HKCU` (not `HKLM`/`HKCR`), so no admin elevation is
 needed.
 
@@ -276,6 +278,40 @@ from the task, but only *after* that run - changing `03:00:00` to
 and only starts firing at 1 AM the night after. Re-running `batch-schedule`
 directly applies a new time immediately instead of waiting for that.
 
+#### Boring-addon
+Add commands from another git repository, public or private, to a git clone
+of Boring Stuff: your own scripts that don't belong in this repository, or
+someone else's. The addon is cloned into `addons/`, which Git ignores, and
+installed beside the other commands.
+
+Run command:
+
+    boring-addon add <repo address>   clone and install (asks first; -y doesn't)
+    boring-addon update [name]        pull and install the changes
+    boring-addon list                 the addons and their commands
+    boring-addon remove <name>        uninstall and delete the clone (asks first)
+    boring-addon sync                 install every addon in addons/ again
+
+An addon's commands can be switched off, have a hotkey and have settings in
+Boring admin, like the others; `batch` doesn't run them. **An addon runs with
+your rights - add only ones you trust.**
+
+- An addon that uses a command name or a setting that already exists, or
+  needs another version of a package Boring Stuff uses, isn't added. Neither
+  is one that would stop an addon you already have.
+- If Boring Stuff later gets a command that an addon has too, that addon is
+  no longer installed, and `boring-addon` says so.
+- One that stops working later is reported and skipped; the other commands
+  go on.
+- If a new version doesn't work, `update` goes back to the old one.
+- `remove` refuses while the clone has changes that aren't pushed. If a
+  terminal is open in the clone, close it and run `remove` again.
+- A plain `uv sync` uninstalls the addons. `setup.ps1` installs them again,
+  and so does `uv run boring-addon sync`.
+
+[examples/hello-addon](../examples/hello-addon) is the smallest addon: one
+command with one setting. `core/addons.py` says what an addon can add.
+
 #### Boring-setup
 Set up (or remove) the Windows integration: the taskbar icon with its Jump
 List, the Boring submenu in the Explorer right-click menu, and the global
@@ -291,6 +327,8 @@ Run command:
     boring-setup leadsAT [--uninstall]   (the daily leadsAT task)
     boring-setup leadsSK [--uninstall]   (the daily leadsSK task)
     boring-setup leadsESA [--uninstall]  (the daily leadsESA task)
+
+An addon can add targets of its own; `boring-setup --help` lists them all.
 
 #### Config-backup
 Backs up the boring-stuff settings to the cloud folder and restores them,
@@ -424,6 +462,11 @@ It prints `QR code decoded and copied to clipboard:` and the text.
 - Several QR codes in one image are all read, top to bottom and left to
   right: the clipboard gets one per line, and the printout numbers them.
 - A link is only copied, never opened.
+- Control characters and bidi controls, which could make the console show
+  another text than the one copied, are printed as escapes (`\r`, `\x1b`,
+  `\u202e`), with the note `(contains control characters, shown escaped)`.
+  Normal line breaks (e.g. in a vCard) are printed as line breaks. The
+  clipboard always gets the text exactly as decoded.
 - No image in the clipboard (text, other files), an image without a
   readable QR code, or a code that holds binary data rather than text:
   it prints why, leaves the clipboard alone and exits 1. For a code it
@@ -1208,6 +1251,7 @@ Run command:
     daterename <file|folder>             date = file modification time (default)
     daterename --created <file|folder>   date = file creation time
     daterename --exif <file|folder>      date = when the photo was taken (EXIF)
+    daterename --sent <file|folder>      date = when the e-mail was sent (.msg)
     daterename --dry-run ...             print "old -> new", rename nothing
 
 On a folder, every file directly in it is renamed (not recursively;
@@ -1215,7 +1259,10 @@ On a folder, every file directly in it is renamed (not recursively;
 default because Windows resets the creation time when a file is copied.
 With `--exif`, files without an EXIF capture date (screenshots, PNGs,
 non-images, and HEIC - Pillow can't read it) fall back to the modification
-time; the summary says how many. `--created` and `--exif` can't be combined.
+time; the summary says how many. With `--sent`, only the `.msg` files of a
+folder are renamed; an e-mail without a sent date (a draft) or one that
+can't be read keeps its name and is listed. `--created`, `--exif` and
+`--sent` can't be combined.
 
 Files already starting with a date prefix are skipped, so running it twice
 never double-prefixes. A taken name gets a `(1)`, `(2)`, ... suffix -
@@ -1223,7 +1270,8 @@ nothing is overwritten. Exits non-zero if any rename failed.
 
 Also in the File Explorer right-click menu: "Rename with date" on every
 file and folder, "Rename with photo date (EXIF)" on folders and
-`.jpg`/`.jpeg`/`.heic`/`.tif`/`.tiff` files.
+`.jpg`/`.jpeg`/`.heic`/`.tif`/`.tiff` files, "Rename with date (sent)" on
+folders and `.msg` files.
 
 Optional configuration (in `~/.boring-stuff/BoringStuff.yml`):
 
@@ -1231,11 +1279,38 @@ Optional configuration (in `~/.boring-stuff/BoringStuff.yml`):
       format: "%Y-%m-%d_%H-%M-%S"
 
 #### Email-extract
-Process `.msg` email files: drag an email from Outlook (right-click has no
-supported context-menu option, and dropping onto a taskbar icon or a
-shortcut is refused - dropping into empty space in a real Explorer folder
-window is the trigger that actually works) into the configured drop
-folder, then run this command to extract from each one:
+Create PDF files from the attachments of `.msg` e-mails.
+
+Run command:
+
+    email-extract <file.msg|folder>   create the PDFs next to the e-mails
+    email-extract                     process the e-mails in the drop folder
+
+**On a file or a folder** (issue #188) - also in the File Explorer
+right-click menu, as "Extract email" on `.msg` files and on folders:
+
+- Every PDF attachment is saved as `<.msg name>_<attachment name>.pdf`:
+  `Invoice.msg` with `A.pdf` and `B.pdf` gives `Invoice_A.pdf` and
+  `Invoice_B.pdf`. A very long name is shortened.
+- The image attachments of one e-mail (pictures in the signature too) are
+  combined into `<.msg name>_images.pdf`.
+- The `.msg` files are not moved, renamed or changed. Links in the e-mail
+  are not downloaded, and other attachments (Word, Excel, ...) are ignored.
+- On a folder, every `.msg` directly in it is processed (not recursively).
+- Running it again creates no duplicates: a PDF that is already there is
+  left alone, and a different one with the same name gets a `(1)`, `(2)`,
+  ... suffix. Nothing is overwritten.
+- One bad e-mail doesn't stop the rest. The summary lists e-mails without a
+  usable attachment and those that failed; a failure gives a non-zero exit.
+
+The PDFs are named after the `.msg`, so to have the sent date in their names,
+run `daterename --sent` first.
+
+**Without an argument**, it processes the drop folder: drag an e-mail from
+Outlook (right-click has no supported context-menu option, and dropping onto
+a taskbar icon or a shortcut is refused - dropping into empty space in a real
+Explorer folder window is the trigger that actually works) into the
+configured drop folder, then run this command to extract from each one:
 
 - a PDF attachment - saved into the output folder
 - image attachments - each saved into the output folder, and also combined
@@ -1250,20 +1325,10 @@ suffix, same as `clipsave`. Processed `.msg` files are moved into a
 `processed` subfolder of the drop folder (not deleted), renamed to
 `<yyyy-mm-dd processed> <sender name> <yyyy-mm-dd sent> <subject>.msg`.
 
-Run command:
-
-    email-extract                  process whatever's already in the drop folder
-    email-extract <file.msg>       move that .msg into the drop folder first, then process it
-
 The output starts with the full paths of the drop, output and processed
-folders, shows where a given `.msg` was moved from and to and where each
-processed `.msg` ended up, and ends with the output folder's full path -
-so you know where to look without remembering `~/.boring-stuff`.
-
-The second form is what the File Explorer right-click menu uses (see
-"Add Boring Stuff to the File Explorer right-click menu" above) - it's
-also handy for a `.msg` you already saved somewhere, without needing to
-drag it into the drop folder yourself.
+folders, shows where each processed `.msg` ended up, and ends with the output
+folder's full path - so you know where to look without remembering
+`~/.boring-stuff`.
 
 Also available from the taskbar Jump List (see the taskbar setup section
 above) once `boring-setup taskbar` has been (re-)run.

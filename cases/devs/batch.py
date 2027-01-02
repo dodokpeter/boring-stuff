@@ -54,10 +54,11 @@ from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 
+from core.addons import DISTRIBUTION
 from core.batch_guard import IN_BATCH, inside_batch
 from core.cloud import load_cloud_folder
 from core.configuration.user_conf import MissingConfigError
-from core.policy import DISTRIBUTION, ensure_allowed
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 QUEUE_FILE_NAME = "toProcess.txt"
@@ -68,7 +69,7 @@ QUEUEABLE = frozenset({"yt", "summarizator", "noop"})
 # Never on the list: they start batch again or change this PC (move-to -s
 # moves local files into the cloud folder, background the wallpaper, ...).
 NEVER_QUEUEABLE = frozenset(
-    {"batch", "batch-schedule", "boring-setup", "config-backup", "prune-branches", "background"}
+    {"batch", "batch-schedule", "boring-setup", "boring-addon", "config-backup", "prune-branches", "background"}
 )
 
 

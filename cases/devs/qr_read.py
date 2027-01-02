@@ -8,8 +8,13 @@
 # Copied image files (Explorer, Ctrl+C) work too: the first image is read.
 # Several QR codes in one image are all read, top to bottom and left to
 # right, one per line. A decoded link is only copied, never opened.
+#
+# The clipboard gets the text exactly as decoded. The printout shows control
+# characters and bidi controls as escapes (\r, \x1b, \u202e), so a code can't
+# make the console show another text than the one that was copied.
 
 import sys
+import unicodedata
 
 import pyperclip
 import zxingcpp
@@ -22,6 +27,8 @@ NO_IMAGE = "Clipboard holds no image."
 NO_CODE = (
     "No QR code found in the image. Crop closer to the code, or copy a bigger, sharper picture of it, and try again."
 )
+ESCAPED_NOTE = "(contains control characters, shown escaped)"
+BIDI_CONTROLS = frozenset("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 
 class QrReadError(Exception):
@@ -90,6 +97,20 @@ def clipboard_image(grab=None):
     return None
 
 
+def printable(text):
+    """(`text` safe to print, whether anything in it was escaped). A line
+    break (LF or CRLF) stays one, so a vCard is readable: it only moves on to
+    a new line, it can't overwrite text. A CR on its own can, so it's escaped."""
+    plain = text.replace("\r\n", "\n")
+    shown = "".join(
+        char.encode("unicode_escape").decode("ascii")
+        if char != "\n" and (unicodedata.category(char) == "Cc" or char in BIDI_CONTROLS)
+        else char
+        for char in plain
+    )
+    return shown, shown != plain
+
+
 def main():
     ensure_allowed("qrd")
     record_usage("qrd")
@@ -109,13 +130,18 @@ def main():
         sys.exit(1)
 
     pyperclip.copy("\n".join(texts))
-    if len(texts) == 1:
+    shown = [printable(text) for text in texts]
+    if len(shown) == 1:
         print("QR code decoded and copied to clipboard:")
-        print(texts[0])
+        print(shown[0][0])
     else:
-        print(f"{len(texts)} QR codes decoded and copied to clipboard, one per line:")
-        for number, text in enumerate(texts, 1):
-            print(f"{number}. {text}")
+        print(f"{len(shown)} QR codes decoded and copied to clipboard, one per line:")
+        for number, (text, _escaped) in enumerate(shown, 1):
+            label = f"{number}. "
+            # further lines are indented, so they can't pass for another code
+            print(label + text.replace("\n", "\n" + " " * len(label)))
+    if any(escaped for _text, escaped in shown):
+        print(ESCAPED_NOTE)
 
 
 if __name__ == "__main__":
