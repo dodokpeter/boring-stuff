@@ -35,7 +35,7 @@ def fake_commands(request, monkeypatch):
     monkeypatch.setattr(batch, "find_executable", lambda name: name)
 
 
-# --- read_queue / write_queue ---
+# --- read_queue / remove_completed_line ---
 
 
 def test_read_queue_returns_none_when_file_missing(tmp_path):
@@ -56,38 +56,32 @@ def test_read_queue_returns_empty_list_for_all_comment_file(tmp_path):
     assert batch.read_queue(queue_path) == []
 
 
-def test_write_queue_round_trips_through_read(tmp_path):
+def test_removing_a_line_leaves_the_rest_as_it_is(tmp_path):
     queue_path = tmp_path / "toProcess.txt"
+    queue_path.write_bytes(b"# morning\r\ncmd-a\r\n\r\ncmd-b")
 
-    batch.write_queue(queue_path, ["cmd-a", "cmd-b"])
+    batch.remove_completed_line(queue_path, "cmd-a")
 
-    assert batch.read_queue(queue_path) == ["cmd-a", "cmd-b"]
-
-
-def test_write_queue_replaces_existing_content(tmp_path):
-    queue_path = tmp_path / "toProcess.txt"
-    queue_path.write_text("old-cmd\n", encoding="utf-8")
-
-    batch.write_queue(queue_path, ["new-cmd"])
-
-    assert queue_path.read_text(encoding="utf-8") == "new-cmd\n"
+    assert queue_path.read_bytes() == b"# morning\r\n\r\ncmd-b"
     assert not queue_path.with_suffix(".txt.tmp").exists()
 
 
-def test_write_queue_empty_list_produces_empty_file(tmp_path):
+def test_removing_the_last_line_leaves_an_empty_file(tmp_path):
     queue_path = tmp_path / "toProcess.txt"
+    queue_path.write_text("cmd-a\n", encoding="utf-8")
 
-    batch.write_queue(queue_path, [])
+    batch.remove_completed_line(queue_path, "cmd-a")
 
-    assert queue_path.read_text(encoding="utf-8") == ""
+    assert queue_path.read_bytes() == b""
 
 
-def test_write_queue_retries_past_a_transient_permission_error(tmp_path, monkeypatch):
+def test_removing_a_line_retries_past_a_transient_permission_error(tmp_path, monkeypatch):
     # A real, observed Windows quirk: os.replace() can transiently raise
     # PermissionError (antivirus/indexer briefly holding the temp file)
-    # even though nothing is actually wrong - write_queue must retry
-    # rather than propagate the first failure.
+    # even though nothing is actually wrong - it must be retried rather
+    # than propagate the first failure.
     queue_path = tmp_path / "toProcess.txt"
+    queue_path.write_text("cmd-a\ncmd-b\n", encoding="utf-8")
     real_replace = Path.replace
     calls = []
 
@@ -100,13 +94,16 @@ def test_write_queue_retries_past_a_transient_permission_error(tmp_path, monkeyp
     monkeypatch.setattr(batch, "time", SimpleNamespace(sleep=lambda seconds: None))
     monkeypatch.setattr(Path, "replace", flaky_replace)
 
-    batch.write_queue(queue_path, ["cmd-a"])
+    batch.remove_completed_line(queue_path, "cmd-a")
 
     assert len(calls) == 3
-    assert batch.read_queue(queue_path) == ["cmd-a"]
+    assert batch.read_queue(queue_path) == ["cmd-b"]
 
 
-def test_write_queue_gives_up_after_repeated_permission_errors(tmp_path, monkeypatch):
+def test_removing_a_line_gives_up_after_repeated_permission_errors(tmp_path, monkeypatch):
+    queue_path = tmp_path / "toProcess.txt"
+    queue_path.write_text("cmd-a\n", encoding="utf-8")
+
     def always_fails(self, target):
         raise PermissionError("simulated persistent lock")
 
@@ -114,7 +111,7 @@ def test_write_queue_gives_up_after_repeated_permission_errors(tmp_path, monkeyp
     monkeypatch.setattr(Path, "replace", always_fails)
 
     with pytest.raises(PermissionError):
-        batch.write_queue(tmp_path / "toProcess.txt", ["cmd-a"])
+        batch.remove_completed_line(queue_path, "cmd-a")
 
 
 # --- process_queue_file: ordering / logging ---
@@ -309,6 +306,54 @@ def test_does_not_overwrite_a_replaced_or_deleted_queue(tmp_path, monkeypatch, r
         assert not queue_path.exists()
     else:
         assert queue_path.read_text(encoding="utf-8") == replacement
+
+
+@pytest.mark.parametrize("repaired", [False, True])
+def test_a_queue_saved_in_another_encoding_does_not_stop_the_run(tmp_path, monkeypatch, capsys, repaired):
+    queue_path = tmp_path / "toProcess.txt"
+    text = "# café\ncmd-a\ncmd-b\n"
+    queue_path.write_text(text, encoding="utf-8")
+    calls = []
+
+    def fake_run(args, **kw):
+        calls.append(args)
+        encoding = "utf-8" if repaired and args == ["cmd-b"] else "cp1250"
+        queue_path.write_text(text, encoding=encoding, newline="")
+        return fake_result()
+
+    monkeypatch.setattr(batch.subprocess, "run", fake_run)
+    exit_code = batch.process_queue_file(tmp_path)
+
+    assert calls == [["cmd-a"], ["cmd-b"]]
+    logs = tmp_path / "logs"
+    assert (logs / "2026-09-01_processed.txt").read_text(encoding="utf-8") == "cmd-a\ncmd-b\n"
+    assert "no longer saved as UTF-8" in capsys.readouterr().out
+    if repaired:
+        assert exit_code == 0
+        assert queue_path.read_text(encoding="utf-8") == "# café\n"
+        assert not (logs / "2026-09-01_errors_logs.txt").exists()
+    else:
+        assert exit_code == 1
+        assert queue_path.read_bytes() == text.encode("cp1250")
+        warning = (logs / "2026-09-01_errors_logs.txt").read_text(encoding="utf-8")
+        assert "would run again" in warning
+        assert warning.rstrip().endswith("  cmd-a\n  cmd-b")
+
+
+def test_a_queue_that_stays_locked_does_not_stop_the_run(tmp_path, monkeypatch):
+    (tmp_path / "toProcess.txt").write_text("cmd-a\ncmd-b\n", encoding="utf-8")
+    calls = []
+
+    def always_fails(self, target):
+        raise PermissionError("simulated persistent lock")
+
+    monkeypatch.setattr(batch, "time", SimpleNamespace(sleep=lambda seconds: None))
+    monkeypatch.setattr(Path, "replace", always_fails)
+    monkeypatch.setattr(batch.subprocess, "run", lambda args, **kw: calls.append(args) or fake_result())
+
+    assert batch.process_queue_file(tmp_path) == 1
+
+    assert calls == [["cmd-a"], ["cmd-b"]]
 
 
 # --- process_queue_file: edge cases ---
