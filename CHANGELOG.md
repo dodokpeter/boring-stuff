@@ -440,6 +440,11 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `email-extract` (issue #152): a long subject no longer blocks the queue
+  (the processed name is truncated, and a failed move is reported while
+  the rest still runs); a `.pdf` link in the body is downloaded only from
+  a public address (redirects checked too), with a size cap and an
+  overall deadline, and only saved when it really is a PDF.
 - `batch` keeps commands added to `toProcess.txt` during a run for the next
   run, along with comments and blank lines. Scheduled runs no longer open
   a console window for each command or `schtasks` call (issue #147).

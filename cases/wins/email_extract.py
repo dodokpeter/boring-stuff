@@ -32,8 +32,8 @@
 import argparse
 import hashlib
 import re
-import shutil
 import sys
+import threading
 import time
 import unicodedata
 from datetime import datetime
@@ -44,6 +44,7 @@ import extract_msg
 import requests
 from PIL import Image, ImageOps
 
+from cases.webs.leads_at_national import public_get
 from core.configuration.settings import check_folder_name, setting
 from core.configuration.user_conf import MissingConfigError, load_config_value
 from core.files import unique_path
@@ -58,7 +59,7 @@ PROCESSED_SUBFOLDER_NAME = "processed"
 PDF_EXTENSIONS = {".pdf"}
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".bmp"}
 
-# Longest full path of a PDF created next to an email: Windows' 259
+# Longest full path of a file named after an email: Windows' 259
 # characters, minus room for a " (99)" suffix.
 MAX_PDF_PATH = 254
 # How much of the attachment's name is kept when the .msg name is very long.
@@ -66,6 +67,18 @@ MIN_ATTACHMENT_NAME = 20
 
 INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 PDF_LINK_PATTERN = re.compile(r'https?://\S+?\.pdf(?=[\s"\'<>)]|$)', re.IGNORECASE)
+# A processed name carries the whole subject; cap it well under the
+# 255-character component limit so a long subject can't block the queue. In
+# a folder with a long path it gets shorter still (processed_name_length).
+MAX_PROCESSED_NAME_LENGTH = 180
+MIN_PROCESSED_NAME_LENGTH = 50
+# The sender's name is in the name of every output file too.
+MAX_SENDER_LENGTH = 100
+# A .pdf link in a sender-controlled body is fetched automatically, so the
+# download is bounded in size and total time, must really be a PDF, and
+# (via public_get) must not lead to this PC or the local network.
+MAX_PDF_DOWNLOAD_BYTES = 50 * 1024 * 1024
+PDF_DOWNLOAD_DEADLINE_SECONDS = 60
 
 
 validate_drop_folder_name = check_folder_name  # see core/configuration/settings.py
@@ -89,11 +102,35 @@ def extract_sender_name(sender):
 def extract_email_identity(msg):
     """Return (sender_name, sent_date_str, subject), each already
     filesystem-sanitized - used both for output filenames and the
-    processed-folder rename."""
+    processed-folder rename. A very long sender name is shortened."""
     sender_name = sanitize_filename_part(extract_sender_name(msg.sender))
+    if len(sender_name) > MAX_SENDER_LENGTH:
+        sender_name = sender_name[:MAX_SENDER_LENGTH].rstrip(" .") or "unnamed"
     sent_date_str = msg.date.strftime("%Y-%m-%d") if msg.date else "unknown-date"
     subject = sanitize_filename_part(msg.subject or "no-subject")
     return sender_name, sent_date_str, subject
+
+
+def processed_name_length(folder):
+    """How long a name in `folder` may be: the folder counts towards the
+    longest path of Windows too."""
+    room = MAX_PDF_PATH - len(str(folder)) - len("\\")
+    return max(min(room, MAX_PROCESSED_NAME_LENGTH), MIN_PROCESSED_NAME_LENGTH)
+
+
+def processed_filename(processed_date_str, sender_name, sent_date_str, subject, max_length=MAX_PROCESSED_NAME_LENGTH):
+    """The name a processed .msg gets in the processed folder, truncated
+    (subject first, then sender) to max_length so a long subject or sender
+    name can't make the move fail."""
+    prefix = f"{processed_date_str} "
+    middle = f" {sent_date_str} "
+    suffix = ".msg"
+    room = max_length - len(prefix) - len(middle) - len(suffix)
+    if len(sender_name) + len(subject) > room:
+        # Cut the longer part first; if both are long, each keeps half.
+        sender_name = sender_name[: max(room - len(subject), room // 2)].rstrip(" .")
+        subject = subject[: max(room - len(sender_name), 0)].rstrip(" .")
+    return f"{prefix}{sender_name}{middle}{subject}{suffix}"
 
 
 def save_bytes_if_new(data, output_dir, base_name, suffix):
@@ -202,10 +239,61 @@ def save_images_and_build_pdf(image_attachments, output_dir, base_name):
     return image_results, pdf_result
 
 
+def fetch_pdf(url, stop):
+    """The PDF at `url`, read in parts so its size can be limited. Ends early
+    once `stop` is set."""
+    response = public_get(url, get=requests.get, timeout=30, stream=True)
+    try:
+        response.raise_for_status()
+        chunks = []
+        total = 0
+        for chunk in response.iter_content(chunk_size=64 * 1024):
+            total += len(chunk)
+            if total > MAX_PDF_DOWNLOAD_BYTES:
+                raise requests.exceptions.RequestException(
+                    f"download of {url} is larger than {MAX_PDF_DOWNLOAD_BYTES} bytes"
+                )
+            chunks.append(chunk)
+            if stop.is_set():
+                break
+    finally:
+        response.close()
+    data = b"".join(chunks)
+    if not data.startswith(b"%PDF-"):
+        raise requests.exceptions.RequestException(f"{url} did not return a PDF")
+    return data
+
+
 def download_pdf_link(url, output_dir, base_name):
-    response = requests.get(url, timeout=30)
-    response.raise_for_status()
-    return save_bytes_if_new(response.content, output_dir, base_name, ".pdf")
+    """Download a .pdf link from an email body. The link is
+    sender-controlled, so: only public addresses (public_get checks the
+    host and every redirect), streamed with a size cap and an overall
+    deadline, and the body must start with %PDF- before it is saved as one.
+    Raises requests.RequestException, which process_message_file() already
+    reports and moves on from.
+
+    The download runs in a thread, because nothing in requests limits the
+    total time: timeout=30 starts again with every byte, so a server that
+    drips its headers or its body could hang the run for days. A download
+    that is given up ends with the program at the latest."""
+    stop = threading.Event()
+    outcome = {}
+
+    def work():
+        try:
+            outcome["data"] = fetch_pdf(url, stop)
+        except Exception as error:  # noqa: BLE001 - raised again below, in the main thread
+            outcome["error"] = error
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    thread.join(PDF_DOWNLOAD_DEADLINE_SECONDS)
+    if thread.is_alive():
+        stop.set()
+        raise requests.exceptions.RequestException(f"download of {url} took too long")
+    if "error" in outcome:
+        raise outcome["error"]
+    return save_bytes_if_new(outcome["data"], output_dir, base_name, ".pdf")
 
 
 def report_save(path, is_new):
@@ -462,9 +550,20 @@ def main(argv=None):
             print("  Nothing new to extract.")
 
         processed_date_str = datetime.now().strftime("%Y-%m-%d")
-        processed_name = f"{processed_date_str} {sender_name} {sent_date_str} {subject}.msg"
+        processed_name = processed_filename(
+            processed_date_str, sender_name, sent_date_str, subject, processed_name_length(processed_dir)
+        )
         target = unique_path(processed_dir / processed_name)
-        shutil.move(str(msg_path), str(target))
+        try:
+            # Not shutil.move: if another program has the email open, that
+            # copies it, can't delete the original, and so adds a copy on
+            # every run. The processed folder is inside the drop folder.
+            msg_path.rename(target)
+        except OSError as e:
+            # Left in the drop folder for the next run; the rest of the
+            # queue still gets processed instead of stopping here.
+            print(f"  Could not move {msg_path.name} to {target}: {e}")
+            continue
         print(f"  Moved to: {target}")
 
     print()
