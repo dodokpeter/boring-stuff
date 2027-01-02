@@ -24,6 +24,7 @@ EXPECTED_KEYS = {
     "shrink.max_side",
     "shrink.jpeg_quality",
     "outlook.dropFolderName",
+    "outlook.pdfLinks",
     "batch.scheduleTime",
     "policy.disabled",
     "hotkeys",
@@ -140,6 +141,7 @@ def test_read_falls_back_when_a_section_is_not_a_mapping_or_the_value_is_empty()
         ("batch.scheduleTime", ["03:00:00", "23:59:00"], ["3:00:00", "03:00:30", "24:00:00", 300]),
         ("daterename.format", ["%Y-%m-%d", "%Y%m%d_%H%M"], ["", "date", "%Y/%m/%d", "%H:%M"]),
         ("outlook.dropFolderName", ["emails-to-process"], ["", "a/b", "a\\b"]),
+        ("outlook.pdfLinks", ["ask", "on", "off"], ["", "yes", True, None]),
         ("policy.disabled", [[], ["yt", "summarizator"], ()], ["yt", [""], [3], ["boring-admin"]]),
         (
             "vocab.levels",
@@ -183,6 +185,7 @@ REVIEWED_LOAD_CONFIG = {
     "cases/pictures/shrink.py",
     "cases/webs/splitfiles.py",
     "cases/wins/daterename.py",
+    "cases/wins/email_extract.py",
 }
 
 

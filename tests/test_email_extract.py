@@ -6,11 +6,13 @@ import time
 from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import requests
 from PIL import Image
 
+from cases.webs import leads_at_national
 from cases.wins import email_extract
 from tests.msg_files import write_msg
 
@@ -286,7 +288,7 @@ def test_download_pdf_link_writes_file(tmp_path, monkeypatch):
         calls.append((url, timeout, stream, allow_redirects))
         return FakeResponse()
 
-    monkeypatch.setattr(email_extract.requests, "get", fake_get)
+    monkeypatch.setattr(leads_at_national, "checked_get", fake_get)
 
     # .example resolves to a public address in the tests (conftest FAKE_DNS)
     target, is_new = email_extract.download_pdf_link("https://example.example/f.pdf", tmp_path, "2026-08-31 Sender")
@@ -340,9 +342,9 @@ def test_process_message_file_downloads_pdf_link(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(email_extract.extract_msg, "Message", lambda path: msg)
 
-    monkeypatch.setattr(email_extract.requests, "get", lambda url, **kwargs: FakeResponse())
+    monkeypatch.setattr(leads_at_national, "checked_get", lambda url, **kwargs: FakeResponse())
 
-    saved, *_ = email_extract.process_message_file(tmp_path / "email.msg", tmp_path)
+    saved, *_ = email_extract.process_message_file(tmp_path / "email.msg", tmp_path, "on")
 
     assert saved == [tmp_path / "2026-08-31 Peter Dodok.pdf"]
 
@@ -358,9 +360,9 @@ def test_process_message_file_continues_when_download_fails(tmp_path, monkeypatc
     def raise_connection_error(url, **kwargs):
         raise requests.exceptions.ConnectionError("boom")
 
-    monkeypatch.setattr(email_extract.requests, "get", raise_connection_error)
+    monkeypatch.setattr(leads_at_national, "checked_get", raise_connection_error)
 
-    saved, *_ = email_extract.process_message_file(tmp_path / "email.msg", tmp_path)
+    saved, *_ = email_extract.process_message_file(tmp_path / "email.msg", tmp_path, "on")
 
     assert saved == []
     assert "Could not download" in capsys.readouterr().out
@@ -410,9 +412,9 @@ def test_process_message_file_only_downloads_a_repeated_link_once(tmp_path, monk
         calls.append(url)
         return FakeResponse(same_content)
 
-    monkeypatch.setattr(email_extract.requests, "get", fake_get)
+    monkeypatch.setattr(leads_at_national, "checked_get", fake_get)
 
-    saved, *_ = email_extract.process_message_file(tmp_path / "email.msg", tmp_path)
+    saved, *_ = email_extract.process_message_file(tmp_path / "email.msg", tmp_path, "on")
 
     assert calls == [link]  # de-duplicated to a single download, not 3
     assert saved == [tmp_path / "2026-08-31 Peter Dodok.pdf"]  # download matched the attachment - no 2nd file
@@ -488,7 +490,7 @@ def test_save_images_and_build_pdf_dedupes_the_combined_pdf_on_repeat(tmp_path, 
 
 def test_download_pdf_link_refuses_a_private_host_without_fetching(tmp_path, monkeypatch):
     calls = []
-    monkeypatch.setattr(email_extract.requests, "get", lambda url, **kwargs: calls.append(url))
+    monkeypatch.setattr(leads_at_national, "checked_get", lambda url, **kwargs: calls.append(url))
 
     with pytest.raises(requests.exceptions.RequestException):
         email_extract.download_pdf_link("http://127.0.0.1:8080/secret.pdf", tmp_path, "2026-08-31 Sender")
@@ -501,7 +503,7 @@ def test_download_pdf_link_refuses_a_redirect_to_a_private_host(tmp_path, monkey
     def fake_get(url, **kwargs):
         return FakeResponse(b"", status_code=302, headers={"Location": "http://192.168.1.1/secret.pdf"})
 
-    monkeypatch.setattr(email_extract.requests, "get", fake_get)
+    monkeypatch.setattr(leads_at_national, "checked_get", fake_get)
 
     with pytest.raises(requests.exceptions.RequestException):
         email_extract.download_pdf_link("https://example.example/f.pdf", tmp_path, "2026-08-31 Sender")
@@ -510,7 +512,7 @@ def test_download_pdf_link_refuses_a_redirect_to_a_private_host(tmp_path, monkey
 
 
 def test_download_pdf_link_rejects_a_body_that_is_not_a_pdf(tmp_path, monkeypatch):
-    monkeypatch.setattr(email_extract.requests, "get", lambda url, **kwargs: FakeResponse(b"<html>not a pdf</html>"))
+    monkeypatch.setattr(leads_at_national, "checked_get", lambda url, **kwargs: FakeResponse(b"<html>not a pdf</html>"))
 
     with pytest.raises(requests.exceptions.RequestException, match="did not return a PDF"):
         email_extract.download_pdf_link("https://example.example/f.pdf", tmp_path, "2026-08-31 Sender")
@@ -521,7 +523,7 @@ def test_download_pdf_link_rejects_a_body_that_is_not_a_pdf(tmp_path, monkeypatc
 def test_download_pdf_link_rejects_an_oversized_body(tmp_path, monkeypatch):
     monkeypatch.setattr(email_extract, "MAX_PDF_DOWNLOAD_BYTES", 10)
     monkeypatch.setattr(
-        email_extract.requests, "get", lambda url, **kwargs: FakeResponse(b"%PDF-1.4 more than ten bytes")
+        leads_at_national, "checked_get", lambda url, **kwargs: FakeResponse(b"%PDF-1.4 more than ten bytes")
     )
 
     with pytest.raises(requests.exceptions.RequestException, match="larger than"):
@@ -556,7 +558,7 @@ def slow_server(monkeypatch):
 
     monkeypatch.setenv("NO_PROXY", "127.0.0.1")
     # Only here: public_get would refuse this address.
-    monkeypatch.setattr(email_extract, "public_get", lambda url, get, **kwargs: get(url, **kwargs))
+    monkeypatch.setattr(email_extract, "public_get", requests.get)
     yield make
     finished.set()
     for listener in listeners:
@@ -1001,3 +1003,176 @@ def test_a_very_long_sender_name_does_not_stop_the_files_from_being_saved(tmp_pa
     saved, *_ = email_extract.process_message_file(tmp_path / "email.msg", tmp_path)
 
     assert [path.name for path in saved] == [f"2026-08-25 {'y' * email_extract.MAX_SENDER_LENGTH}.pdf"]
+
+
+# --- PDF links: asking, and the limits per email ---
+
+
+class Console:
+    """A stand-in for sys.stdin; input() is faked separately."""
+
+    def __init__(self, terminal=True):
+        self.terminal = terminal
+
+    def isatty(self):
+        return self.terminal
+
+
+@pytest.fixture
+def drop(tmp_path, monkeypatch):
+    """drop(links, setting) puts one email with an attachment and `links` in the
+    drop folder, runs email-extract, and returns (the folder of the command,
+    the addresses that were looked up, the addresses that were requested)."""
+    monkeypatch.setattr(email_extract.Path, "home", lambda: tmp_path)
+    home = tmp_path / ".boring-stuff"
+    looked_up, requested = [], []
+
+    def resolve(host, port):
+        looked_up.append(host)
+        return ["93.184.216.34"]
+
+    def get(url, **kwargs):
+        requested.append(url)
+        return FakeResponse(b"%PDF-1.4 " + url.encode())
+
+    monkeypatch.setattr(leads_at_national, "resolve", resolve)
+    monkeypatch.setattr(leads_at_national, "checked_get", get)
+
+    def run(links, setting=None):
+        (home / "emails-to-process").mkdir(parents=True)
+        (home / "emails-to-process" / "a.msg").write_bytes(b"fake msg bytes")
+        config = "outlook:\n  dropFolderName: emails-to-process\n"
+        (home / "BoringStuff.yml").write_text(
+            config + (f"  pdfLinks: {setting}\n" if setting else ""), encoding="utf-8"
+        )
+        message = FakeMessage(
+            sender="Peter Dodok <peter@example.com>",
+            date=datetime(2026, 8, 25),
+            subject="Hi",
+            body=" ".join(links),
+            attachments=[FakeAttachment("invoice.pdf", b"%PDF-1.4 attachment")],
+        )
+        monkeypatch.setattr(email_extract.extract_msg, "Message", lambda path: message)
+        email_extract.main([])
+        # Whatever happens to the links, the email itself is done.
+        assert len(list((home / "emails-to-process" / "processed").iterdir())) == 1
+        assert (home / "output" / "2026-08-25 Peter Dodok.pdf").read_bytes() == b"%PDF-1.4 attachment"
+        return home, looked_up, requested
+
+    return run
+
+
+def pdf_links(count):
+    return [f"https://portal.example/{number}.pdf" for number in range(1, count + 1)]
+
+
+def test_at_most_ten_links_of_an_email_are_downloaded(drop, capsys):
+    links = pdf_links(15)
+
+    _home, _looked_up, requested = drop(links, "on")
+
+    assert requested == links[:10]
+    skipped = capsys.readouterr().out.split("Skipped 5 - at most 10 links")[1]
+    assert [link for link in links if f"{link}\n" in skipped] == links[10:]
+
+
+def test_when_the_time_for_an_email_is_over_the_other_links_are_skipped(drop, monkeypatch, capsys):
+    clock = [1000.0]
+    given = []
+
+    def download(url, output_dir, base_name, seconds):
+        given.append(seconds)
+        clock[0] += seconds
+        raise requests.exceptions.RequestException(f"download of {url} took too long")
+
+    monkeypatch.setattr(email_extract, "EMAIL_DOWNLOAD_SECONDS", 100)
+    monkeypatch.setattr(email_extract, "download_pdf_link", download)
+    monkeypatch.setattr(email_extract, "time", SimpleNamespace(monotonic=lambda: clock[0], gmtime=time.gmtime))
+    links = pdf_links(5)
+
+    drop(links, "on")
+
+    assert given == [60, 40]
+    skipped = capsys.readouterr().out.split("Skipped 3 - the 100 seconds")[1]
+    assert [link for link in links if f"{link}\n" in skipped] == links[2:]
+
+
+def test_very_many_skipped_links_are_not_all_listed(drop, capsys):
+    drop(pdf_links(300), "off")
+
+    output = capsys.readouterr().out
+    assert output.count("https://portal.example/") == 10
+    assert "... and 290 more" in output
+
+
+@pytest.mark.parametrize("answer", ["y", "yes"])
+def test_links_are_downloaded_after_a_yes(drop, monkeypatch, answer):
+    asked = []
+    monkeypatch.setattr(sys, "stdin", Console())
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or answer)
+    links = pdf_links(3)
+
+    _home, _looked_up, requested = drop(links)
+
+    assert requested == links
+    assert len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    ("setting", "console", "answer"),
+    [
+        (None, Console(), "n"),
+        ("ask", Console(), ""),
+        ("off", Console(), None),
+        ("ask", Console(terminal=False), None),
+        ("ask", None, None),
+    ],
+    ids=["no", "enter", "off", "not a terminal", "no console"],
+)
+def test_without_a_yes_nothing_touches_the_network(drop, monkeypatch, capsys, setting, console, answer):
+    def reply(_question):
+        assert answer is not None, "asked although nobody can answer"
+        return answer
+
+    monkeypatch.setattr(sys, "stdin", console)
+    monkeypatch.setattr("builtins.input", reply)
+    links = pdf_links(2)
+
+    _home, looked_up, requested = drop(links, setting)
+
+    assert (looked_up, requested) == ([], [])
+    output = capsys.readouterr().out
+    assert all(link in output for link in links)
+
+
+def test_on_downloads_without_asking(drop, monkeypatch):
+    monkeypatch.setattr("builtins.input", lambda _question: pytest.fail("asked although the setting is on"))
+
+    _home, _looked_up, requested = drop(pdf_links(1), "on")
+
+    assert requested == pdf_links(1)
+
+
+def test_a_wrong_setting_warns_and_asks(drop, monkeypatch, capsys):
+    asked = []
+    monkeypatch.setattr(sys, "stdin", Console())
+    monkeypatch.setattr("builtins.input", lambda question: asked.append(question) or "")
+
+    _home, _looked_up, requested = drop(pdf_links(1), "maybe")
+
+    assert len(asked) == 1 and requested == []
+    assert "outlook.pdfLinks: 'maybe' must be ask, on or off" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("setting", ["off", "on"])
+def test_invisible_characters_of_a_link_are_not_printed(drop, monkeypatch, capsys, setting):
+    def fail(url, **kwargs):
+        raise requests.exceptions.ConnectionError(f"no answer from {url}")
+
+    monkeypatch.setattr(leads_at_national, "checked_get", fail)
+
+    drop(["https://portal.example/\x1b[2Ja\u202eb.pdf"], setting)
+
+    output = capsys.readouterr().out
+    assert "https://portal.example/[2Jab.pdf" in output
+    assert "\x1b" not in output and "\u202e" not in output

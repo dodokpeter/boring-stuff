@@ -430,6 +430,12 @@ not backfilled here.
   `windows-latest`, so the Windows-only code actually gets exercised.
 
 ### Changed
+- `email-extract` asks before it downloads the `.pdf` links of an e-mail from
+  the drop folder (Enter means no; nothing is downloaded without a console).
+  Set `outlook.pdfLinks` to `on` to download without asking, as before, or to
+  `off`. At most 10 links and 120 seconds per e-mail; skipped links are listed.
+- `email-extract` and the leads commands also check the address they connected
+  to when they download from a link, before sending anything.
 - The config file (`~/.boring-stuff/BoringStuff.yml`) keeps its comments,
   key order and blank lines when a command saves a value - it's now read and
   written with `ruamel.yaml` (replaces PyYAML - run `uv sync`), atomically.
