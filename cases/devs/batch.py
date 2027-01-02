@@ -54,10 +54,11 @@ from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 
+from core.addons import DISTRIBUTION
 from core.batch_guard import IN_BATCH, inside_batch
 from core.cloud import load_cloud_folder
 from core.configuration.user_conf import MissingConfigError
-from core.policy import DISTRIBUTION, ensure_allowed
+from core.policy import ensure_allowed
 from core.stats import record_usage
 
 QUEUE_FILE_NAME = "toProcess.txt"
@@ -68,7 +69,7 @@ QUEUEABLE = frozenset({"yt", "summarizator", "noop"})
 # Never on the list: they start batch again or change this PC (move-to -s
 # moves local files into the cloud folder, background the wallpaper, ...).
 NEVER_QUEUEABLE = frozenset(
-    {"batch", "batch-schedule", "boring-setup", "config-backup", "prune-branches", "background"}
+    {"batch", "batch-schedule", "boring-setup", "boring-addon", "config-backup", "prune-branches", "background"}
 )
 
 
@@ -88,28 +89,71 @@ def read_queue(queue_path):
     return lines
 
 
-def write_queue(queue_path, lines):
-    """Atomically rewrite queue_path with `lines` - written to a temp file
-    in the same directory, then moved into place with os.replace (atomic
-    on Windows for a same-volume move), so a crash mid-write leaves either
-    the old or the new content, never a truncated file.
+def without_line(queue_path, line):
+    """The latest text of the queue without one occurrence of `line`, or None
+    if there is nothing to remove."""
+    try:
+        with queue_path.open(encoding="utf-8", newline="") as f:
+            lines = f.read().splitlines(keepends=True)
+    except FileNotFoundError:
+        return None
 
-    The move itself is retried a few times on PermissionError - on Windows
+    for index, raw in enumerate(lines):
+        if raw.strip() == line:
+            del lines[index]
+            return "".join(lines)
+    return None
+
+
+def remove_completed_line(queue_path, line):
+    """Remove one occurrence from the latest queue. The run uses its
+    original list, so lines added while a command ran wait for next time.
+
+    The queue is rewritten atomically - written to a temp file in the same
+    directory, then moved into place with os.replace (atomic on Windows for
+    a same-volume move), so a crash mid-write leaves either the old or the
+    new content, never a truncated file.
+
+    The rewrite is retried a few times on PermissionError - on Windows
     it can transiently fail (antivirus/indexer briefly holding the
     just-written temp file) even though nothing is actually wrong; this
     has been observed for real, not just theorized."""
     tmp_path = queue_path.with_suffix(queue_path.suffix + ".tmp")
-    tmp_path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
-
+    staged = False
     attempts = 5
     for attempt in range(1, attempts + 1):
         try:
+            # A sync or edit may have changed the file during the retry delay.
+            text = without_line(queue_path, line)
+            if text is None:
+                if staged:
+                    tmp_path.unlink(missing_ok=True)
+                return
+            tmp_path.write_text(text, encoding="utf-8", newline="")
+            staged = True
             tmp_path.replace(queue_path)
             return
         except PermissionError:
             if attempt == attempts:
                 raise
             time.sleep(0.05)
+
+
+def remove_completed_lines(queue_path, lines):
+    """Remove the lines of finished commands. Returns (the lines that are
+    still in the queue, why): someone may have saved the file in another
+    encoding meanwhile, or another program may hold it."""
+    left, reason = [], None
+    for line in lines:
+        try:
+            remove_completed_line(queue_path, line)
+        except UnicodeDecodeError:
+            left.append(line)
+            reason = "it is no longer saved as UTF-8"
+        except OSError as error:
+            left.append(line)
+            reason = str(error)
+    return left, reason
 
 
 def log_paths(logs_dir, date_str):
@@ -210,12 +254,19 @@ def run_command_line(line):
     args = resolve_line(line)
     if isinstance(args, Refused):
         return args
-    return subprocess.run(args, capture_output=True, text=True, env={**os.environ, IN_BATCH: "1"})
+    return subprocess.run(
+        args,
+        capture_output=True,
+        text=True,
+        env={**os.environ, IN_BATCH: "1"},
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
 
 
 def process_queue_file(cloud_folder, dry_run=False):
     """Run the queue at <cloud_folder>/toProcess.txt. Returns a process
-    exit code (0 on success, including "nothing to do")."""
+    exit code (0 on success, including "nothing to do"; 1 also if a finished
+    command could not be removed from the queue)."""
     queue_path = cloud_folder / QUEUE_FILE_NAME
     lines = read_queue(queue_path)
 
@@ -238,15 +289,12 @@ def process_queue_file(cloud_folder, dry_run=False):
     logs_dir = cloud_folder / LOGS_FOLDER_NAME
     logs_dir.mkdir(parents=True, exist_ok=True)
 
-    remaining = list(lines)
+    finished = []  # not removed from the queue yet
     for line in lines:
         print(f"Running: {line}")
         result = run_command_line(line)
 
         now = datetime.now()
-        remaining.pop(0)
-        write_queue(queue_path, remaining)
-
         paths = log_paths(logs_dir, now.strftime("%Y-%m-%d"))
         if result.returncode == 0:
             print("  ok (exit 0)")
@@ -259,6 +307,21 @@ def process_queue_file(cloud_folder, dry_run=False):
             append_line(paths["errors"], line)
             append_error_diagnostics(paths["errors_logs"], line, result, now.strftime("%Y-%m-%d %H:%M:%S"))
 
+        # After the log, so a queue that can't be rewritten loses no result.
+        # The ones left before are tried again: the file may be fine by now.
+        finished, reason = remove_completed_lines(queue_path, [*finished, line])
+        if finished:
+            print(f"  {QUEUE_FILE_NAME} can't be updated: {reason}")
+
+    if finished:
+        warning = (
+            f"{QUEUE_FILE_NAME} can't be updated: {reason}. These commands have finished but are still in it, "
+            "and would run again - delete them there:\n" + "\n".join(f"  {line}" for line in finished)
+        )
+        print(warning)
+        # A scheduled run has no window to print to.
+        append_line(paths["errors_logs"], f"[{now.strftime('%Y-%m-%d %H:%M:%S')}] {warning}\n")
+        return 1
     return 0
 
 

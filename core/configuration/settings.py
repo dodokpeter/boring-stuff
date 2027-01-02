@@ -6,11 +6,16 @@
 #
 # A setting with default=None is required: the command asks for it on first
 # use (load_config_value) and saves the answer.
+#
+# An addon (core/addons.py) brings its own settings: all_settings() has them
+# too, and setting() and read() find them.
 
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+
+from core.addons import load_addons
 
 TEXT = "text"
 NUMBER = "number"
@@ -874,13 +879,21 @@ SETTINGS = SETTINGS + VOCAB_SETTINGS + LEADS_SETTINGS + LEADS_SK_SETTINGS + LEAD
 BY_KEY = {setting.key: setting for setting in SETTINGS}
 
 
+def all_settings():
+    """Every setting: Boring Stuff's own, then those of the addons."""
+    return SETTINGS + load_addons().settings()
+
+
 def setting(key):
     """The registered setting `key` - a KeyError for a key the registry
-    doesn't know, so a typo can't silently read nothing."""
-    try:
+    doesn't know, so a typo can't silently read nothing. Addons are loaded
+    only for a key that isn't Boring Stuff's own."""
+    if key in BY_KEY:
         return BY_KEY[key]
-    except KeyError:
-        raise KeyError(f"'{key}' is not in the settings registry (core/configuration/settings.py).") from None
+    for candidate in load_addons().settings():
+        if candidate.key == key:
+            return candidate
+    raise KeyError(f"'{key}' is not in the settings registry (core/configuration/settings.py).")
 
 
 def read(config, key):
