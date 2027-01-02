@@ -67,6 +67,16 @@ written with ruamel.yaml in round-trip mode, so pass the object from
 Other state (picks, caches, logs, "seen" files) also lives in
 `~/.boring-stuff/`. Use `write_atomically()` for files that are replaced.
 
+### Addons
+
+`boring-addon` (`cases/devs/boring_addon.py`) installs commands from other
+repositories, cloned into `addons/`. `core/addons.py` loads what they add, and
+only when it is needed: an addon must never break or slow down another command.
+So don't use `SETTINGS`, the `boring-stuff` distribution or `TARGETS` where
+addons count too, but `all_settings()`, `policy.installed_commands()` and
+`load_addons().setup_targets()`. A plain `uv sync` uninstalls addons;
+`boring-addon sync` puts them back.
+
 ### Ways a command gets started
 
 Besides a terminal, a command can be started by:

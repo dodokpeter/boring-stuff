@@ -149,3 +149,26 @@ def test_an_unknown_integration_stops_before_anything_runs(fake_repo):
     assert result.returncode == 2
     assert "Unknown -Integrations: nonsense" in result.stdout
     assert calls == []
+
+
+@windows_only
+def test_addons_are_added_before_the_integrations(fake_repo):
+    result, calls = run_script(fake_repo, "-Addons", "https://example.com/a.git,x.git", "-Integrations", "mine")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == [
+        "setup.ps1",
+        "uv run boring-addon add https://example.com/a.git",
+        "uv run boring-addon add x.git",
+        "uv run boring-setup mine",
+    ]
+
+
+@windows_only
+def test_an_integration_of_an_addon_that_is_already_there(fake_repo):
+    (fake_repo[0] / "addons" / "my-scripts").mkdir(parents=True)
+
+    result, calls = run_script(fake_repo, "-Integrations", "mine")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == ["setup.ps1", "uv run boring-setup mine"]

@@ -20,6 +20,9 @@
 # boring-setup leadsESA                   the daily leadsESA task (issue #170)
 # boring-setup leadsESA --uninstall       remove it again
 #
+# An addon (boring-addon) can add targets of its own; boring-setup --help
+# lists them all.
+#
 # Works the same from a git clone and after `uv tool install`: the setup
 # points at the commands installed beside this one (core/wrappers.py). Re-run
 # it after moving or reinstalling Boring Stuff. Windows only.
@@ -27,15 +30,19 @@
 import argparse
 import sys
 
+from core.addons import SETUP_TARGETS as TARGETS
+from core.addons import load_addons
 from core.policy import ensure_allowed
 from core.stats import record_usage
-
-TARGETS = ("taskbar", "explorer-menu", "hotkeys", "vocab", "leadsAT", "leadsSK", "leadsESA")
 
 
 def run_setup(target, uninstall):
     """Run the setup script for `target`. Imported only here: they need
     pywin32/winreg, which exist only on Windows."""
+    arguments = ["--uninstall"] if uninstall else []
+    if target not in TARGETS:
+        load_addons().setup_targets()[target](arguments)
+        return
     if target == "taskbar":
         from cases.devs.taskbar import setup_taskbar_icon as setup
     elif target == "explorer-menu":
@@ -45,11 +52,11 @@ def run_setup(target, uninstall):
     elif target in ("leadsAT", "leadsSK", "leadsESA"):
         from cases.webs import leads_at_schedule
 
-        leads_at_schedule.main(["--uninstall"] if uninstall else [], country=leads_at_schedule.COUNTRIES[target])
+        leads_at_schedule.main(arguments, country=leads_at_schedule.COUNTRIES[target])
         return
     else:
         from cases.vocab import schedule as setup
-    setup.main(["--uninstall"] if uninstall else [])
+    setup.main(arguments)
 
 
 def main(argv=None):
@@ -57,9 +64,10 @@ def main(argv=None):
     record_usage("boring-setup")
     parser = argparse.ArgumentParser(
         description="Set up (or remove) the taskbar icon, the Explorer menu, the global hotkeys "
-        "the morning vocabulary email or the daily tender drafts (leadsAT, leadsSK, leadsESA)"
+        "the morning vocabulary email, the daily tender drafts (leadsAT, leadsSK, leadsESA) or what an addon adds"
     )
-    parser.add_argument("target", choices=TARGETS, help="what to set up")
+    targets = (*TARGETS, *load_addons().setup_targets())
+    parser.add_argument("target", choices=targets, help="what to set up")
     parser.add_argument("--uninstall", action="store_true", help="remove it instead of setting it up")
     args = parser.parse_args(argv)
 

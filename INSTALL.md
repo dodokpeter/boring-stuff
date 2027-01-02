@@ -156,10 +156,12 @@ for good (to allow your own scripts from now on instead:
    are. winget asks you to accept the package agreements. Leave a program
    out by deleting its line, or skip the whole step with `-SkipPrograms`.
 2. runs `setup.ps1` (`uv sync`, `~\.boring-stuff`, the `boring` function).
-3. with `-RestoreFrom OLD-PC-NAME`, restores that computer's settings with
+3. with `-Addons <repo address>`, adds those addons (`boring-addon add`,
+   which asks before installing one).
+4. with `-RestoreFrom OLD-PC-NAME`, restores that computer's settings with
    `config-backup --restore`. It asks for `cloud.folder` - so Google Drive
    must be signed in first - and before overwriting anything.
-4. sets up the Windows integration: `-Integrations` takes any of
+5. sets up the Windows integration: `-Integrations` takes any of
    `taskbar`, `explorer-menu`, `hotkeys`, `vocab` and `batch`
    (`batch-schedule`). The default is `taskbar,explorer-menu`.
 
@@ -184,6 +186,13 @@ git pull
 
 ```powershell
 uv sync
+```
+
+If you use addons (`boring-addon`), `uv sync` has just uninstalled them; put
+them back:
+
+```powershell
+uv run boring-addon sync
 ```
 
 Then read [CHANGELOG.md](CHANGELOG.md):

@@ -41,6 +41,7 @@ from core.configuration.user_conf import (
     write_atomically,
     yaml_handler,
 )
+from core.console.inputs import confirm
 from core.policy import ensure_allowed
 from core.stats import USAGE_FILE_NAME, record_usage
 
@@ -183,15 +184,6 @@ def list_backups(root, this_computer):
             print("  no backups")
         for stamp in reversed(stamps):
             print(f"  {describe_stamp(stamp)}")
-
-
-def confirm(question):
-    """True only for an explicit yes; no terminal attached means no."""
-    try:
-        answer = input(f"{question} [y/N]: ")
-    except EOFError:
-        return False
-    return answer.strip().lower() in ("y", "yes")
 
 
 def run_restore(root, source_computer, local_folder):

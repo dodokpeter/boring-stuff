@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 from ruamel.yaml.comments import CommentedMap, CommentedSeq
 
+from core.addons import load_addons
 from core.configuration import settings as registry
 from core.configuration.user_conf import create_config_path, dump_yaml, write_atomically, yaml_handler
 
@@ -43,6 +44,13 @@ SECTION_TITLES = {
     "leadsESA": "Tender leads (ESA)",
 }
 OTHER = "Other"
+
+
+def section_title(setting):
+    """The title of the section `setting` is in. An addon names its own
+    sections; one it gave no title is called by its key."""
+    section = setting.path[0]
+    return SECTION_TITLES.get(section) or load_addons().sections().get(section, section)
 
 
 class ExternalChangeError(Exception):
@@ -235,10 +243,9 @@ class ConfigModel:
 
     def build_entries(self):
         entries = [
-            Entry(s.key, s.path, SECTION_TITLES.get(s.path[0], OTHER), s.label, s.description, s.type, s)
-            for s in registry.SETTINGS
+            Entry(s.key, s.path, section_title(s), s.label, s.description, s.type, s) for s in registry.all_settings()
         ]
-        registered = [s.path for s in registry.SETTINGS]
+        registered = [s.path for s in registry.all_settings()]
         for path, value in walk_leaves(self.data):
             if any(path[: len(known)] == known for known in registered):
                 continue  # a registered key, or inside one (a hotkey, a language)
@@ -252,7 +259,7 @@ class ConfigModel:
         return next(entry for entry in self.entries if entry.key == key)
 
     def sections(self):
-        order = [*dict.fromkeys(SECTION_TITLES[s.path[0]] for s in registry.SETTINGS)]
+        order = [*dict.fromkeys(section_title(s) for s in registry.all_settings())]
         if any(entry.section == OTHER for entry in self.entries):
             order.append(OTHER)
         return order

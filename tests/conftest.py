@@ -1,6 +1,6 @@
 import pytest
 
-from core import stats
+from core import addons, stats
 
 
 @pytest.fixture(autouse=True)
@@ -10,6 +10,14 @@ def isolated_usage_stats(tmp_path, monkeypatch):
     (almost) every command's main() now calls record_usage()."""
     monkeypatch.setattr(stats.Path, "home", lambda: tmp_path)
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def no_installed_addons(monkeypatch):
+    """The tests check Boring Stuff itself, whatever addons this computer
+    has. tests/test_addons.py puts the real lookup back."""
+    monkeypatch.setattr(addons, "installed_entries", list)
+    monkeypatch.setattr(addons, "_loaded", None)
 
 
 # Host names the leadsAT tests use, and what they resolve to; any other
