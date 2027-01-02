@@ -336,7 +336,7 @@ def test_the_top_console_commands_get_launchers_and_the_old_ones_go():
 
 
 def test_the_windowed_apps_are_known():
-    assert {"boring-admin", "text-actions", "translate"} <= setup_taskbar_icon.gui_commands()
+    assert {"boring-admin", "text-actions", "translate"} <= setup_taskbar_icon.windowed_commands()
 
 
 def test_register_jump_list_with_top_commands_and_a_separator():

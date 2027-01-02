@@ -1,7 +1,7 @@
 import os
 import subprocess
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -9,6 +9,7 @@ from PIL import Image
 
 from cases.wins import daterename
 from core import stats
+from tests.msg_files import write_msg
 
 MTIME = datetime(2026, 11, 2, 9, 41, 10)
 MTIME_PREFIX = "2026-11-02_09-41-10_"
@@ -308,3 +309,63 @@ def test_e2e_real_command_on_a_temp_folder(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert names(folder) == [f"{EXIF_PREFIX}IMG_4821.jpg", f"{MTIME_PREFIX}notes.txt"]
     assert "1 file without EXIF" in result.stdout
+
+
+# --- --sent: the date a .msg email was sent (issue #188) ---
+
+SENT = datetime(2026, 12, 30, 9, 15, 20, tzinfo=UTC)
+SENT_PREFIX = SENT.astimezone().strftime("%Y-%m-%d_%H-%M-%S_")
+
+
+def test_sent_renames_an_email_by_its_sent_date_in_local_time(tmp_path, default_format):
+    set_mtime(write_msg(tmp_path / "Invoice.msg", SENT))
+
+    daterename.main(["--sent", str(tmp_path / "Invoice.msg")])
+    daterename.main(["--sent", str(tmp_path / f"{SENT_PREFIX}Invoice.msg")])  # again: already dated
+
+    assert names(tmp_path) == [f"{SENT_PREFIX}Invoice.msg"]
+
+
+def test_sent_on_a_folder_renames_only_emails(tmp_path, default_format):
+    write_msg(tmp_path / "a.msg", SENT)
+    write_msg(tmp_path / "b.MSG", SENT)
+    make_text_file(tmp_path, "notes.txt")
+
+    daterename.main(["--sent", str(tmp_path)])
+
+    assert names(tmp_path) == [f"{SENT_PREFIX}a.msg", f"{SENT_PREFIX}b.MSG", "notes.txt"]
+
+
+def test_sent_leaves_drafts_and_broken_emails_alone_and_lists_them(tmp_path, default_format, capsys):
+    write_msg(tmp_path / "draft.msg")
+    (tmp_path / "broken.msg").write_bytes(b"not an email")
+    write_msg(tmp_path / "ok.msg", SENT)
+
+    with pytest.raises(SystemExit):
+        daterename.main(["--sent", str(tmp_path)])
+
+    assert names(tmp_path) == [f"{SENT_PREFIX}ok.msg", "broken.msg", "draft.msg"]
+    out = capsys.readouterr().out
+    assert "Not renamed (no sent date): draft.msg" in out
+    assert "Failed: broken.msg" in out
+    assert "Renamed 1, skipped 0, failed 1.\n1 email without a sent date, not renamed." in out
+
+
+@pytest.mark.parametrize("empty", [datetime(1601, 1, 1, tzinfo=UTC), datetime(4500, 8, 31, 23, 59, tzinfo=UTC)])
+def test_sent_treats_an_empty_date_as_no_date(tmp_path, default_format, capsys, empty):
+    write_msg(tmp_path / "m.msg", empty)
+
+    daterename.main(["--sent", str(tmp_path)])
+
+    assert names(tmp_path) == ["m.msg"]
+    assert "Not renamed (no sent date): m.msg" in capsys.readouterr().out
+
+
+def test_sent_refuses_a_file_that_is_not_an_email(tmp_path, default_format, capsys):
+    path = make_text_file(tmp_path, "notes.txt")
+
+    with pytest.raises(SystemExit):
+        daterename.main(["--sent", str(path)])
+
+    assert path.exists()
+    assert "is not a .msg file" in capsys.readouterr().out

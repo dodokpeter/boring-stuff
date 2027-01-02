@@ -18,6 +18,12 @@ not backfilled here.
 ## [Unreleased]
 
 ### Breaking
+- `email-extract <file.msg>` ("Extract email" in the Explorer menu) creates
+  the PDFs next to the `.msg`, named `<.msg name>_<attachment name>.pdf`, and
+  no longer moves the `.msg` into the drop folder or saves to
+  `~/.boring-stuff/output`. It uses attachments only - `.pdf` links in the
+  e-mail are not downloaded. `email-extract` without an argument still
+  processes the drop folder as before (issue #188).
 - `batch` runs only `yt`, `summarizator` and `noop` from the queue, not
   every boring-stuff command: a queued `move-to -s <local folder>` moved
   local files into the shared cloud folder, and a queued
@@ -62,6 +68,10 @@ not backfilled here.
   `cases/webs/yt.py` to match). `youtube` no longer runs.
 
 ### Security
+- `qrd` prints control characters and bidi controls in a code's text as
+  escapes (`\r`, `\x1b`, `\u202e`) with a note, so a code can't make the
+  console show a harmless link while another one is copied. The clipboard
+  text stays exactly as decoded.
 - `batch`: a queued `summarizator` reads only files inside the cloud folder,
   and a queued `yt` uses no browser cookies (`--browser` is refused there).
 - Other programs are no longer started by their bare name, which Windows
@@ -82,6 +92,18 @@ not backfilled here.
   2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
 
 ### Added
+- Addons (issue #190): commands from other git repositories, public or
+  private, in a git clone of Boring Stuff. `boring-addon add <repo address>`
+  clones one into `addons/` (ignored by Git) and installs it; `update`,
+  `list`, `remove` and `sync` manage them. An addon can bring settings, a
+  section in Boring admin and `boring-setup` targets; its commands can be
+  switched off and have a hotkey, but never run from the `batch` queue.
+  `setup.ps1` installs the addons again after `uv sync`, and
+  `new-computer.ps1` has `-Addons`. See `examples/hello-addon`.
+- `email-extract <folder>` creates PDFs from the attachments of every `.msg`
+  in a folder, and `daterename --sent <file|folder>` prefixes `.msg` files
+  with the date the e-mail was sent. Both are in the Explorer menu on folders
+  and `.msg` files - re-run `boring-setup explorer-menu` (issue #188).
 
 - `qrd` (issue #179): reads the QR code in an image in the clipboard (a
   screenshot, a copied picture or image file) and copies its text; several
@@ -424,6 +446,28 @@ not backfilled here.
   - `splitfiles` can split MP4s with a `%` in the file or folder name.
   - `yt` no longer adds quotes around video and playlist titles with spaces.
     `yt -c` gives repeated downloads separate folders such as `My Video (1)`.
+- `email-extract` (issue #152): a long subject no longer blocks the queue
+  (the processed name is truncated, and a failed move is reported while
+  the rest still runs); a `.pdf` link in the body is downloaded only from
+  a public address (redirects checked too), with a size cap and an
+  overall deadline, and only saved when it really is a PDF.
+- `batch` keeps commands added to `toProcess.txt` during a run for the next
+  run, along with comments and blank lines. Scheduled runs no longer open
+  a console window for each command or `schtasks` call (issue #147).
+- `setup.ps1` runs `uv sync` in the clone even when started elsewhere.
+  If it fails, setup stops before writing settings or the PowerShell
+  profile. After moving the clone, run setup again to update the
+  `boring` shortcut. A profile that isn't saved as UTF-8 is left alone,
+  with a warning (issue #155).
+- `negative` follows the camera's EXIF orientation so portrait photos stay
+  upright. A damaged image or a file that cannot be saved is reported and
+  skipped without stopping the rest of the folder (issue #151).
+- The Boring menu in the File Explorer no longer disappears when more than 15
+  files are selected - re-run `boring-setup explorer-menu` (issue #188).
+- `email-extract` puts transparent images on a white background in the combined
+  PDF (they could turn black) and turns phone photos the right way up.
+- `email-extract` recognizes a combined image PDF it has already created
+  instead of adding `(1)`, `(2)`, ... on every run (part of issue #152).
 - Fixes from a repo review (issue #154):
   - `clipsave` no longer zips a folder into itself when the copied folder
     holds Downloads (your home folder, say): the archive is left out, so

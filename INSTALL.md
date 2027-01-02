@@ -57,7 +57,8 @@ Continue with step 3.
 
 Pick a folder that will stay where it is: the taskbar Jump List, the
 Explorer menu and the scheduled `batch` task point into it. If you move the
-folder later, re-run the setup in step 3.
+folder later, run `./setup.ps1` in the new folder to refresh the `boring`
+shortcut, then repeat the integrations you chose in step 3.
 
 ```powershell
 git clone https://github.com/dodokpeter/boring-stuff.git C:\Projects\boring-stuff
@@ -155,10 +156,12 @@ for good (to allow your own scripts from now on instead:
    are. winget asks you to accept the package agreements. Leave a program
    out by deleting its line, or skip the whole step with `-SkipPrograms`.
 2. runs `setup.ps1` (`uv sync`, `~\.boring-stuff`, the `boring` function).
-3. with `-RestoreFrom OLD-PC-NAME`, restores that computer's settings with
+3. with `-Addons <repo address>`, adds those addons (`boring-addon add`,
+   which asks before installing one).
+4. with `-RestoreFrom OLD-PC-NAME`, restores that computer's settings with
    `config-backup --restore`. It asks for `cloud.folder` - so Google Drive
    must be signed in first - and before overwriting anything.
-4. sets up the Windows integration: `-Integrations` takes any of
+5. sets up the Windows integration: `-Integrations` takes any of
    `taskbar`, `explorer-menu`, `hotkeys`, `vocab` and `batch`
    (`batch-schedule`). The default is `taskbar,explorer-menu`.
 
@@ -183,6 +186,13 @@ git pull
 
 ```powershell
 uv sync
+```
+
+If you use addons (`boring-addon`), `uv sync` has just uninstalled them; put
+them back:
+
+```powershell
+uv run boring-addon sync
 ```
 
 Then read [CHANGELOG.md](CHANGELOG.md):

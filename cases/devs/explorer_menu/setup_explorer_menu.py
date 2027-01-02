@@ -5,8 +5,9 @@
 #     epubconvert (.epub) and
 #     daterename --exif, which only appear on their relevant extensions - see
 #     FILE_ONLY_ITEMS_BY_EXTENSION below
+#     (.msg also gets daterename --sent)
 #   - on folders: move-to (share/output), makezip, joinfiles, daterename
-#     (both modes)
+#     (all three modes) and email-extract
 #   - a "Boring - Summarize" shortcut in the user's "Send to" menu, which
 #     summarizes every selected file into one summary (issue #85)
 # Registered under HKCU (not HKLM/HKCR machine-wide), so no admin
@@ -97,18 +98,24 @@ MOVE_ITEMS = [
 DATE_RENAME_ITEM = ("DateRename", "Rename with date", "run_daterename.bat")
 DATE_RENAME_EXIF_ITEM = ("DateRenameExif", "Rename with photo date (EXIF)", "run_daterename_exif.bat")
 
+DATE_RENAME_SENT_ITEM = ("DateRenameSent", "Rename with date (sent)", "run_daterename_sent.bat")
+EMAIL_EXTRACT_ITEM = ("EmailExtract", "Extract email (email-extract)", "run_email_extract_file.bat")
+
 # Every file gets the move items plus "Rename with date".
 FILE_ITEMS = MOVE_ITEMS + [DATE_RENAME_ITEM]
 
-# Folders get the move items plus makezip, joinfiles and both daterename
-# modes - a separate list, since "*" (files) must not get makezip or
-# joinfiles (it joins a folder's files), and the EXIF item on files is
-# limited to EXIF_EXTENSIONS.
+# Folders get the move items plus makezip, joinfiles, the daterename modes
+# and email-extract (both email items work on every .msg in the folder) -
+# a separate list, since "*" (files) must not get makezip or joinfiles (it
+# joins a folder's files), and the EXIF and email items on files are limited
+# to their extensions.
 DIRECTORY_ITEMS = MOVE_ITEMS + [
     ("MakeZip", "Make a zip version", "run_makezip.bat"),
     ("Joinfiles", "Join files (joinfiles)", "run_joinfiles.bat"),
     DATE_RENAME_ITEM,
     DATE_RENAME_EXIF_ITEM,
+    DATE_RENAME_SENT_ITEM,
+    EMAIL_EXTRACT_ITEM,
 ]
 
 
@@ -120,7 +127,8 @@ def build_file_only_items():
     groups = [
         ([".mp4"], ("Mp4to3", "Extract mp3 (mp4to3)", "run_mp4to3.bat")),
         ([".mp4", ".pdf"], ("Splitfiles", "Split into parts (splitfiles)", "run_splitfiles.bat")),
-        ([".msg"], ("EmailExtract", "Extract email (email-extract)", "run_email_extract_file.bat")),
+        ([".msg"], DATE_RENAME_SENT_ITEM),
+        ([".msg"], EMAIL_EXTRACT_ITEM),
         (SUMMARIZE_EXTENSIONS, ("Summarizator", "Summarize (summarizator)", "run_summarizator.bat")),
         (NEGATIVE_EXTENSIONS, ("Negative", "Invert to negative", "run_negative.bat")),
         (SHRINK_EXTENSIONS, ("Shrink", "Shrink for sharing", "run_shrink.bat")),
@@ -142,6 +150,7 @@ WRAPPERS = [
     Wrapper("run_move_to_output.bat", "move-to", '-o "%~1"', title="move-to -o"),
     Wrapper("run_daterename.bat", "daterename", '"%~1"'),
     Wrapper("run_daterename_exif.bat", "daterename", '--exif "%~1"', title="daterename --exif"),
+    Wrapper("run_daterename_sent.bat", "daterename", '--sent "%~1"', title="daterename --sent"),
     Wrapper("run_makezip.bat", "makezip", '"%~1"'),
     Wrapper("run_joinfiles.bat", "joinfiles", '"%~1"'),
     Wrapper("run_mp4to3.bat", "mp4to3", '"%~1"'),
@@ -212,6 +221,10 @@ def register_boring_submenu(class_key_path, items, verb_name=None, applies_to=No
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, submenu_key_path) as submenu_key:
         winreg.SetValueEx(submenu_key, "MUIVerb", 0, winreg.REG_SZ, SUBMENU_LABEL)
         winreg.SetValueEx(submenu_key, "SubCommands", 0, winreg.REG_SZ, "")
+        # Without this, Explorer hides the submenu when more than 15 files are
+        # selected. Confirmed for real: it is needed only here, not on the
+        # items inside (issue #188).
+        winreg.SetValueEx(submenu_key, "MultiSelectModel", 0, winreg.REG_SZ, "Player")
         winreg.SetValueEx(submenu_key, "Icon", 0, winreg.REG_SZ, str(ICON_PATH))
         if applies_to:
             winreg.SetValueEx(submenu_key, "AppliesTo", 0, winreg.REG_SZ, applies_to)

@@ -31,3 +31,12 @@ def ask_string_value(message, default):
             return user_input
         if default is not None:
             return default
+
+
+def confirm(question):
+    """True only for an explicit yes; no terminal attached means no."""
+    try:
+        answer = input(f"{question} [y/N]: ")
+    except EOFError:
+        return False
+    return answer.strip().lower() in ("y", "yes")

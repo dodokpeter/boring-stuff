@@ -135,6 +135,79 @@ def test_qrd_with_several_codes_copies_one_per_line_and_numbers_them(command, ca
 
 
 @pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("https://evil.example\rhttps://good.example", r"https://evil.example\rhttps://good.example"),
+        ("evil\b\b\b\bgood", r"evil\x08\x08\x08\x08good"),
+        ("evil\x1b[2Kgood", r"evil\x1b[2Kgood"),
+        ("a\tb\x7fc\x85d", r"a\tb\x7fc\x85d"),
+        ("evil\r\r\ngood", "evil\\r\ngood"),
+        *((f"a{char}b", f"a\\u{ord(char):04x}b") for char in "\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"),
+    ],
+)
+def test_control_characters_are_shown_escaped(text, shown):
+    assert qr_read.printable(text) == (shown, True)
+
+
+@pytest.mark.parametrize("text", ["https://example.com", "Ľubomír, čaj 🍵", "שלום", r"C:\new\readme", "one\ntwo\n"])
+def test_ordinary_text_is_shown_unchanged(text):
+    assert qr_read.printable(text) == (text, False)
+
+
+def test_qrd_prints_a_carriage_return_escaped_but_copies_it_exactly(command, capsys):
+    copied, _recorded, clipboard = command
+    text = "https://evil.example/login\rhttps://good.example.com      "
+    clipboard(make_qr(text))
+
+    qr_read.main()
+
+    assert copied == [text]
+    assert capsys.readouterr().out == (
+        "QR code decoded and copied to clipboard:\n"
+        "https://evil.example/login\\rhttps://good.example.com      \n"
+        "(contains control characters, shown escaped)\n"
+    )
+
+
+def test_qrd_with_several_codes_escapes_each_and_notes_it_once(command, capsys):
+    copied, _recorded, clipboard = command
+    clipboard(sheet(("evil\rgood", (0, 0)), ("a\u202eb", (700, 0))))
+
+    qr_read.main()
+
+    assert copied == ["evil\rgood\na\u202eb"]
+    assert capsys.readouterr().out == (
+        "2 QR codes decoded and copied to clipboard, one per line:\n"
+        "1. evil\\rgood\n"
+        "2. a\\u202eb\n"
+        "(contains control characters, shown escaped)\n"
+    )
+
+
+def test_qrd_prints_a_vcard_on_its_own_lines_without_a_note(command, capsys):
+    copied, _recorded, clipboard = command
+    vcard = "BEGIN:VCARD\r\nFN:Jana\r\nEND:VCARD"
+    clipboard(make_qr(vcard))
+
+    qr_read.main()
+
+    assert copied == [vcard]
+    assert capsys.readouterr().out == ("QR code decoded and copied to clipboard:\nBEGIN:VCARD\nFN:Jana\nEND:VCARD\n")
+
+
+def test_a_line_break_in_one_of_several_codes_cannot_fake_another_code(command, capsys):
+    copied, _recorded, clipboard = command
+    clipboard(sheet(("first\n2. fake", (0, 0)), ("second", (700, 0))))
+
+    qr_read.main()
+
+    assert copied == ["first\n2. fake\nsecond"]
+    assert capsys.readouterr().out == (
+        "2 QR codes decoded and copied to clipboard, one per line:\n1. first\n   2. fake\n2. second\n"
+    )
+
+
+@pytest.mark.parametrize(
     ("content", "message"),
     [
         (None, "Clipboard holds no image."),
