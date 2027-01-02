@@ -434,6 +434,7 @@ not backfilled here.
   the drop folder (Enter means no; nothing is downloaded without a console).
   Set `outlook.pdfLinks` to `on` to download without asking, as before, or to
   `off`. At most 10 links and 120 seconds per e-mail; skipped links are listed.
+- `email-extract` ignores PDF links longer than about 2000 characters.
 - `email-extract` and the leads commands also check the address they connected
   to when they download from a link, before sending anything.
 - The config file (`~/.boring-stuff/BoringStuff.yml`) keeps its comments,

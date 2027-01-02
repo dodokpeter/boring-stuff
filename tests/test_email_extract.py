@@ -281,6 +281,21 @@ def test_save_images_and_build_pdf_dedupes_identical_images(tmp_path):
     assert len(list(tmp_path.glob("*.png"))) == 1
 
 
+def test_find_pdf_links_limits_the_length_of_a_link():
+    longest = f"https://{'a' * 2048}.pdf"
+
+    assert email_extract.find_pdf_links(f"See {longest} here") == [longest]
+    assert email_extract.find_pdf_links(f"See https://{'a' * 2049}.pdf here") == []
+
+
+def test_find_pdf_links_stays_fast_for_a_long_body():
+    started = time.monotonic()
+
+    assert email_extract.find_pdf_links("http://" * 30_000) == []
+
+    assert time.monotonic() - started < 10
+
+
 def test_download_pdf_link_writes_file(tmp_path, monkeypatch):
     calls = []
 

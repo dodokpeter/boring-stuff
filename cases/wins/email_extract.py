@@ -70,7 +70,8 @@ MAX_PDF_PATH = 254
 MIN_ATTACHMENT_NAME = 20
 
 INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-PDF_LINK_PATTERN = re.compile(r'https?://\S+?\.pdf(?=[\s"\'<>)]|$)', re.IGNORECASE)
+# The length is limited so that the search stays fast for any body.
+PDF_LINK_PATTERN = re.compile(r'https?://\S{1,2048}?\.pdf(?=[\s"\'<>)]|$)', re.IGNORECASE)
 # A processed name carries the whole subject; cap it well under the
 # 255-character component limit so a long subject can't block the queue. In
 # a folder with a long path it gets shorter still (processed_name_length).
