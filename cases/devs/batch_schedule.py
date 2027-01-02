@@ -76,27 +76,32 @@ def task_action_command():
     return f'"{PYTHONW_PATH}" "{SCRIPT_PATH}" --run'
 
 
+def schtasks(*args, check=False):
+    return subprocess.run(
+        [system_program("schtasks"), *args],
+        capture_output=True,
+        text=True,
+        check=check,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+
+
 def create_or_update_task(schedule_time):
     """Register the task with today's schedule_time, overwriting any
     existing task of the same name - this is how both a fresh registration
     and a later time change are applied; schtasks /Create /F does not
     prompt for credentials, unlike schtasks /Change."""
-    subprocess.run(
-        [
-            system_program("schtasks"),
-            "/Create",
-            "/TN",
-            TASK_NAME,
-            "/SC",
-            "DAILY",
-            "/ST",
-            schedule_time,
-            "/TR",
-            task_action_command(),
-            "/F",
-        ],
-        capture_output=True,
-        text=True,
+    schtasks(
+        "/Create",
+        "/TN",
+        TASK_NAME,
+        "/SC",
+        "DAILY",
+        "/ST",
+        schedule_time,
+        "/TR",
+        task_action_command(),
+        "/F",
         check=True,
     )
 
@@ -104,11 +109,7 @@ def create_or_update_task(schedule_time):
 def query_task():
     """Return a dict of the task's fields (from schtasks /Query /V /FO
     LIST), or None if the task doesn't exist."""
-    result = subprocess.run(
-        [system_program("schtasks"), "/Query", "/TN", TASK_NAME, "/V", "/FO", "LIST"],
-        capture_output=True,
-        text=True,
-    )
+    result = schtasks("/Query", "/TN", TASK_NAME, "/V", "/FO", "LIST")
     if result.returncode != 0:
         return None
 
@@ -122,7 +123,7 @@ def query_task():
 
 
 def delete_task():
-    subprocess.run([system_program("schtasks"), "/Delete", "/TN", TASK_NAME, "/F"], capture_output=True, text=True)
+    schtasks("/Delete", "/TN", TASK_NAME, "/F")
 
 
 def parse_task_start_time(fields):

@@ -63,6 +63,17 @@ def test_task_action_command_uses_pythonw_and_this_script_with_run_flag():
 # --- create_or_update_task / query_task / delete_task ---
 
 
+def test_schtasks_calls_do_not_open_console_windows(monkeypatch):
+    calls = []
+    monkeypatch.setattr(batch_schedule.subprocess, "run", lambda args, **kw: calls.append(kw) or fake_result())
+
+    batch_schedule.create_or_update_task("03:00:00")
+    batch_schedule.query_task()
+    batch_schedule.delete_task()
+
+    assert [kw["creationflags"] for kw in calls] == [batch_schedule.subprocess.CREATE_NO_WINDOW] * 3
+
+
 def test_create_or_update_task_calls_schtasks_create_with_force(monkeypatch):
     calls = []
     monkeypatch.setattr(batch_schedule.subprocess, "run", lambda args, **kw: calls.append(args) or fake_result())

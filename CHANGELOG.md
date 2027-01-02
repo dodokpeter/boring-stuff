@@ -440,6 +440,9 @@ not backfilled here.
   each processed `.msg` ended up, and the output folder at the end (#90).
 
 ### Fixed
+- `batch` keeps commands added to `toProcess.txt` during a run for the next
+  run, along with comments and blank lines. Scheduled runs no longer open
+  a console window for each command or `schtasks` call (issue #147).
 - `setup.ps1` runs `uv sync` in the clone even when started elsewhere.
   If it fails, setup stops before writing settings or the PowerShell
   profile. After moving the clone, run setup again to update the

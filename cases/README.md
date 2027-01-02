@@ -197,7 +197,10 @@ failing command is logged and the run continues with the next line.
 
 Each command's line is removed from the queue as it completes (success or
 failure), rewritten atomically after every command - a re-run picks up
-where the last one stopped instead of re-running everything.
+where the last one stopped instead of re-running everything. Lines you add
+during a run wait for the next one. Keep the file in UTF-8: if it is saved in
+another encoding during a run, the run goes on, but the finished commands stay
+in the queue. `batch` lists them at the end and in `<date>_errors_logs.txt`.
 
 **Only listed commands run.** The queue lives in a cloud-synced folder, so
 anyone who can write to that folder must not be able to run just anything
