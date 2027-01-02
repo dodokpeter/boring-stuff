@@ -49,6 +49,7 @@ import yt_dlp
 from core.batch_guard import inside_batch
 from core.cloud import DEFAULT_OUTPUT_SUBFOLDER_NAME, load_cloud_folder, load_cloud_subfolder_name
 from core.configuration.user_conf import MissingConfigError
+from core.files import unique_path
 from core.policy import ensure_allowed
 from core.programs import find_program
 from core.stats import record_usage
@@ -74,12 +75,12 @@ def build_ydl_opts(output_dir, args, progress_hook):
     }
 
     if args.playlist:
-        ydl_opts["outtmpl"] = str(output_dir / "%(playlist_title,playlist)q" / "%(playlist_index)s - %(title)q.%(ext)s")
+        ydl_opts["outtmpl"] = str(output_dir / "%(playlist_title,playlist)s" / "%(playlist_index)s - %(title)s.%(ext)s")
     else:
         # Give every single video its own title-named subfolder too, so
         # <content-folder> is always a real, addressable folder - never the
         # shared output root.
-        ydl_opts["outtmpl"] = str(output_dir / "%(title)q" / "%(title)q.%(ext)s")
+        ydl_opts["outtmpl"] = str(output_dir / "%(title)s" / "%(title)s.%(ext)s")
 
     # YouTube needs a JavaScript runtime and yt-dlp's challenge solver to
     # offer all formats - with or without cookies.
@@ -150,7 +151,7 @@ def move_to_cloud(content_folder, cloud_root, output_subfolder_name):
     filesystem move - no Drive API/OAuth involved."""
     destination_root = cloud_root / output_subfolder_name
     destination_root.mkdir(parents=True, exist_ok=True)
-    destination = destination_root / content_folder.name
+    destination = unique_path(destination_root / content_folder.name, folder=True)
     shutil.move(str(content_folder), str(destination))
     return destination
 

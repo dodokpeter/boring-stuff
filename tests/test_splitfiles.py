@@ -229,6 +229,21 @@ def test_split_mp4_writes_parts_into_sibling_folder(tmp_path, monkeypatch, capsy
     assert "last part 31m" in out
 
 
+def test_split_mp4_escapes_literal_percent_signs_in_the_whole_output_pattern(tmp_path, monkeypatch):
+    folder = tmp_path / "100%"
+    folder.mkdir()
+    source = folder / "Sale 50% off.mp4"
+    monkeypatch.setattr(splitfiles, "get_duration_seconds", lambda path: 61 * 60)
+    calls = []
+    monkeypatch.setattr(splitfiles, "run_ffmpeg_segment", lambda *args: calls.append(args))
+
+    splitfiles.split_mp4(source, 30)
+
+    assert (folder / "Sale 50% off - parts").is_dir()
+    pattern = tmp_path / "100%%" / "Sale 50%% off - parts" / "Sale 50%% off - part %02d.mp4"
+    assert calls == [(source, [1800], pattern)]
+
+
 def test_run_ffmpeg_segment_invokes_ffmpeg_with_expected_arguments(tmp_path, monkeypatch):
     file_path = tmp_path / "movie.mp4"
     output_pattern = tmp_path / "movie - parts" / "movie - part %02d.mp4"
@@ -257,7 +272,7 @@ requires_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffm
 
 @requires_ffmpeg
 def test_split_and_rejoin_a_real_video_round_trips(tmp_path):
-    source = tmp_path / "source.mp4"
+    source = tmp_path / "Sale 50% off.mp4"
     subprocess.run(
         [
             "ffmpeg",
@@ -280,10 +295,10 @@ def test_split_and_rejoin_a_real_video_round_trips(tmp_path):
 
     splitfiles.split_mp4(source, 1)  # 1-minute parts -> 60s + a 30s remainder, absorbed into part 1
 
-    parts_dir = tmp_path / "source - parts"
+    parts_dir = tmp_path / "Sale 50% off - parts"
     parts = sorted(parts_dir.glob("*.mp4"))
     assert len(parts) == 2
-    assert [p.name for p in parts] == ["source - part 01.mp4", "source - part 02.mp4"]
+    assert [p.name for p in parts] == ["Sale 50% off - part 01.mp4", "Sale 50% off - part 02.mp4"]
 
     rejoined = tmp_path / "rejoined.mp4"
     joinfiles.join_files(parts, rejoined)
