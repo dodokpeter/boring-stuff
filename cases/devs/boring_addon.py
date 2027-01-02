@@ -29,6 +29,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
@@ -222,6 +223,37 @@ def clone_name(address):
     return name
 
 
+def commands_of(package):
+    """The commands (lower case) that the installed `package` has."""
+    return {
+        entry.name.lower()
+        for group in ("console_scripts", "gui_scripts")
+        for entry in metadata.entry_points(group=group)
+        if entry.dist is not None and normalized(entry.dist.name) == normalized(package)
+    }
+
+
+@contextmanager
+def boring_stuff_commands_kept(packages):
+    """uv deletes a package's command files when it uninstalls it, also one
+    that Boring Stuff has written over since: a command that it got after the
+    addon did. Put those back. uv can't install Boring Stuff again here, as the
+    boring-addon that is running can't be replaced on Windows."""
+    shared = {command for package in packages for command in commands_of(package)} & commands_of(DISTRIBUTION)
+    kept = [
+        (path, path.read_bytes(), path.stat().st_mode)
+        for path in installed_files()
+        if (path.stem if path.suffix.lower() == ".exe" else path.name).lower() in shared
+    ]
+    try:
+        yield
+    finally:
+        for path, content, mode in kept:
+            if not path.exists():
+                path.write_bytes(content)
+                path.chmod(mode)
+
+
 def install(sources):
     """Install the addons together, so uv finds versions that suit them all.
     False if it can't - then nothing was changed."""
@@ -232,15 +264,18 @@ def install(sources):
         constraints = Path(folder) / "constraints.txt"
         constraints.write_text(versions.stdout, encoding="utf-8")
         arguments = [argument for source in sources for argument in ("--editable", source.folder)]
-        result = run(
-            "uv", "pip", "install", "--python", sys.executable, "--constraints", constraints, *arguments,
-            hint=UV_HINT, capture=False,
-        )  # fmt: skip
+        # The old versions of the addons are uninstalled on the way.
+        with boring_stuff_commands_kept([source.package for source in sources]):
+            result = run(
+                "uv", "pip", "install", "--python", sys.executable, "--constraints", constraints, *arguments,
+                hint=UV_HINT, capture=False,
+            )  # fmt: skip
     return result.returncode == 0
 
 
 def uninstall(package):
-    result = run("uv", "pip", "uninstall", "--python", sys.executable, package, hint=UV_HINT)
+    with boring_stuff_commands_kept([package]):
+        result = run("uv", "pip", "uninstall", "--python", sys.executable, package, hint=UV_HINT)
     if result.returncode != 0:
         raise AddonError(f"uv can't uninstall {package}: {result.stderr.strip()}")
 

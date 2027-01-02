@@ -575,3 +575,33 @@ def test_install_keeps_the_versions_of_boring_stuff(clone, monkeypatch):
     assert boring_addon.install([source])
 
     assert calls == [(["pip", "install"], "requests==2.34.2\n", ["--editable", str(source.folder)])]
+
+
+@pytest.mark.parametrize("action", ["install", "uninstall"])
+def test_a_command_of_boring_stuff_that_uv_deletes_is_put_back(clone, tmp_path, monkeypatch, action):
+    scripts = tmp_path / "Scripts"
+    scripts.mkdir()
+    shared, addons_own = scripts / "resize.exe", scripts / "hello.exe"
+    shared.write_bytes(b"of Boring Stuff")
+    addons_own.write_bytes(b"of the addon")
+
+    def fake_run(program, *arguments, hint, capture=True):
+        if "pip" in arguments:  # as uv does: the package's files go with it
+            shared.unlink()
+            addons_own.unlink()
+        return subprocess.CompletedProcess([program], 0, "", "")
+
+    commands = {"boring-stuff": {"resize", "yt"}, "x": {"resize", "hello"}}
+    monkeypatch.undo()  # the real install() and uninstall(), not the uv fixture's
+    monkeypatch.setattr(boring_addon, "ROOT", clone)
+    monkeypatch.setattr(boring_addon, "run", fake_run)
+    monkeypatch.setattr(boring_addon, "scripts_folder", lambda: scripts)
+    monkeypatch.setattr(boring_addon, "commands_of", commands.__getitem__)
+
+    if action == "install":
+        assert boring_addon.install([boring_addon.Source(clone / "addons" / "x", "x", "1", {})])
+    else:
+        boring_addon.uninstall("x")
+
+    assert shared.read_bytes() == b"of Boring Stuff"
+    assert not addons_own.exists()
