@@ -90,6 +90,9 @@ not backfilled here.
   JPEG decoder - `shrink`, `negative`, `clipsave` and `background` open
   pictures), `certifi` -> 2026.11.20, `urllib3` -> 2.8.0, `yt-dlp` ->
   2026.12.12, `soupsieve` -> 4.1.5. **After upgrading, run `uv sync`.**
+- `pillow` 13.0.0 -> 13.1.0, a security release (`shrink`, `negative`,
+  `daterename`, `qrd` and `email-extract` open pictures). **After upgrading,
+  run `uv sync`.**
 
 ### Added
 - Addons (issue #190): commands from other git repositories, public or
