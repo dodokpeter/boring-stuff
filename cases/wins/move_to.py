@@ -37,7 +37,7 @@ def move_path(source, destination_root):
     name collision at the destination. Returns the final destination
     path."""
     destination_root.mkdir(parents=True, exist_ok=True)
-    target = unique_path(destination_root / source.name)
+    target = unique_path(destination_root / source.name, folder=source.is_dir())
     shutil.move(str(source), str(target))
     return target
 

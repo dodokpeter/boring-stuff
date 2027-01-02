@@ -446,6 +446,8 @@ not backfilled here.
   - `splitfiles` can split MP4s with a `%` in the file or folder name.
   - `yt` no longer adds quotes around video and playlist titles with spaces.
     `yt -c` gives repeated downloads separate folders such as `My Video (1)`.
+  - `move-to` and `yt -c` put the number after the whole name of a folder:
+    `Dr. Who (1)`, not `Dr (1). Who`.
 - `email-extract` (issue #152): a long subject no longer blocks the queue
   (the processed name is truncated, and a failed move is reported while
   the rest still runs); a `.pdf` link in the body is downloaded only from

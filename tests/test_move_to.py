@@ -169,3 +169,15 @@ def test_main_exits_cleanly_when_cloud_folder_not_accessible(tmp_path, monkeypat
         move_to.main(["-s", str(source)])
 
     assert "not accessible" in capsys.readouterr().out
+
+
+def test_move_path_numbers_what_is_moved_not_what_is_in_the_way(tmp_path):
+    destination = tmp_path / "cloud"
+    (destination / "Dr. Who").mkdir(parents=True)
+    (destination / "notes.txt").mkdir()
+    (tmp_path / "Dr. Who").mkdir()
+    (tmp_path / "notes.txt").write_text("x", encoding="utf-8")
+
+    assert move_to.move_path(tmp_path / "Dr. Who", destination) == destination / "Dr. Who (1)"
+    # A file keeps its extension, even if a folder has its name.
+    assert move_to.move_path(tmp_path / "notes.txt", destination) == destination / "notes (1).txt"

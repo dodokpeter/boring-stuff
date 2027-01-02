@@ -151,7 +151,7 @@ def move_to_cloud(content_folder, cloud_root, output_subfolder_name):
     filesystem move - no Drive API/OAuth involved."""
     destination_root = cloud_root / output_subfolder_name
     destination_root.mkdir(parents=True, exist_ok=True)
-    destination = unique_path(destination_root / content_folder.name)
+    destination = unique_path(destination_root / content_folder.name, folder=True)
     shutil.move(str(content_folder), str(destination))
     return destination
 

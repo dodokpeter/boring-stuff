@@ -181,10 +181,11 @@ def test_move_to_cloud_moves_folder_under_given_subfolder(tmp_path):
     assert not content_folder.exists()
 
 
-def test_move_to_cloud_keeps_repeated_titles_in_separate_folders(tmp_path):
-    content_folder = tmp_path / "My Video"
+@pytest.mark.parametrize("title", ["My Video", "Dr. Who explains"])
+def test_move_to_cloud_keeps_repeated_titles_in_separate_folders(tmp_path, title):
+    content_folder = tmp_path / title
     cloud_root = tmp_path / "CloudDrive"
-    names = ["My Video", "My Video (1)", "My Video (2)"]
+    names = [title, f"{title} (1)", f"{title} (2)"]
     for name in names:
         content_folder.mkdir()
         (content_folder / "video.mp4").write_text(name)
