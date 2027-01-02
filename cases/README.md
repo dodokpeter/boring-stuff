@@ -1318,7 +1318,9 @@ configured drop folder, then run this command to extract from each one:
 - a PDF attachment - saved into the output folder
 - image attachments - each saved into the output folder, and also combined
   into a single PDF
-- a link to a `.pdf` in the email body - downloaded into the output folder
+- a link to a `.pdf` in the email body - downloaded into the output folder,
+  if it leads to a public address, really is a PDF, and takes at most 50 MB
+  and 60 seconds
 
 Every output file is named `<yyyy-mm-dd> <sender name>[.ext]` (date = the
 email's sent date, sender = its display name); content already saved
@@ -1326,7 +1328,9 @@ under that name is detected by a hash check and reused instead of being
 duplicated, and any remaining name collision gets a `(1)`, `(2)`, ...
 suffix, same as `clipsave`. Processed `.msg` files are moved into a
 `processed` subfolder of the drop folder (not deleted), renamed to
-`<yyyy-mm-dd processed> <sender name> <yyyy-mm-dd sent> <subject>.msg`.
+`<yyyy-mm-dd processed> <sender name> <yyyy-mm-dd sent> <subject>.msg`. Long
+subjects and sender names are shortened. An e-mail that can't be moved (it is
+open in Outlook, say) is reported and stays for the next run.
 
 The output starts with the full paths of the drop, output and processed
 folders, shows where each processed `.msg` ended up, and ends with the output

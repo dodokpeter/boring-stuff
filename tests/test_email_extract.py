@@ -1,3 +1,7 @@
+import itertools
+import socket
+import sys
+import threading
 import time
 from datetime import UTC, datetime
 from io import BytesIO
@@ -446,6 +450,17 @@ def test_processed_filename_truncates_a_long_subject():
     assert name.endswith(".msg")
 
 
+@pytest.mark.parametrize("folder_length", [20, 100, 200])
+def test_the_processed_name_leaves_room_for_the_folder(folder_length):
+    folder = "f" * folder_length
+
+    length = email_extract.processed_name_length(folder)
+    name = email_extract.processed_filename("2026-08-31", "Peter Dodok", "2026-08-25", "x" * 300, length)
+
+    assert len(name) == length
+    assert len(folder) + 1 + len(name) <= email_extract.MAX_PDF_PATH
+
+
 def test_processed_filename_truncates_a_long_sender_too():
     name = email_extract.processed_filename("2026-08-31", "y" * 300, "2026-08-25", "Hello")
 
@@ -453,10 +468,14 @@ def test_processed_filename_truncates_a_long_sender_too():
     assert name.endswith(" 2026-08-25 Hello.msg")
 
 
-def test_save_images_and_build_pdf_dedupes_the_combined_pdf_on_repeat(tmp_path):
+def test_save_images_and_build_pdf_dedupes_the_combined_pdf_on_repeat(tmp_path, monkeypatch):
     """The combined PDF used to carry Pillow's current-time metadata, so
     the same images saved again hashed differently and a second PDF was
-    written instead of being recognised as a duplicate."""
+    written instead of being recognised as a duplicate. Here every look at
+    the clock is a minute later than the one before."""
+    real_gmtime = time.gmtime
+    clock = itertools.count(1_800_000_000, 60)
+    monkeypatch.setattr(time, "gmtime", lambda *seconds: real_gmtime(*(seconds or (next(clock),))))
     attachments = [FakeAttachment("one.png", make_image_bytes())]
 
     _images, first_pdf = email_extract.save_images_and_build_pdf(attachments, tmp_path, "2026-08-31 Sender")
@@ -511,14 +530,55 @@ def test_download_pdf_link_rejects_an_oversized_body(tmp_path, monkeypatch):
     assert list(tmp_path.iterdir()) == []
 
 
-def test_download_pdf_link_gives_up_after_the_deadline(tmp_path, monkeypatch):
-    monkeypatch.setattr(email_extract.requests, "get", lambda url, **kwargs: FakeResponse(b"%PDF-1.4 slow drip"))
-    ticks = iter([0, email_extract.PDF_DOWNLOAD_DEADLINE_SECONDS + 1])
-    monkeypatch.setattr(email_extract.time, "monotonic", lambda: next(ticks))
+@pytest.fixture
+def slow_server(monkeypatch):
+    """slow_server(start) is the address of a local server that sends `start`
+    at once and then one byte at a time, without end."""
+    finished = threading.Event()
+    listeners = []
+
+    def serve(listener, start):
+        try:
+            connection, _address = listener.accept()
+            with connection:
+                connection.recv(65536)
+                connection.sendall(start)
+                while not finished.wait(0.05):
+                    connection.sendall(b"x")
+        except OSError:
+            pass  # the client or the test has gone
+
+    def make(start):
+        listener = socket.create_server(("127.0.0.1", 0))
+        listeners.append(listener)
+        threading.Thread(target=serve, args=(listener, start), daemon=True).start()
+        return f"http://127.0.0.1:{listener.getsockname()[1]}/f.pdf"
+
+    monkeypatch.setenv("NO_PROXY", "127.0.0.1")
+    # Only here: public_get would refuse this address.
+    monkeypatch.setattr(email_extract, "public_get", lambda url, get, **kwargs: get(url, **kwargs))
+    yield make
+    finished.set()
+    for listener in listeners:
+        listener.close()
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        b"HTTP/1.1 200 OK\r\nContent-Length: 1000000\r\n\r\n%PDF-1.4 ",
+        b"HTTP/1.1 200 OK\r\nX-Slow: ",
+    ],
+    ids=["body", "headers"],
+)
+def test_download_pdf_link_gives_up_on_a_server_that_drips(tmp_path, monkeypatch, slow_server, start):
+    monkeypatch.setattr(email_extract, "PDF_DOWNLOAD_DEADLINE_SECONDS", 0.5)
+    started = time.monotonic()
 
     with pytest.raises(requests.exceptions.RequestException, match="took too long"):
-        email_extract.download_pdf_link("https://example.example/f.pdf", tmp_path, "2026-08-31 Sender")
+        email_extract.download_pdf_link(slow_server(start), tmp_path, "2026-08-31 Sender")
 
+    assert time.monotonic() - started < 10
     assert list(tmp_path.iterdir()) == []
 
 
@@ -892,17 +952,52 @@ def test_main_continues_when_the_processed_move_fails(tmp_path, monkeypatch, cap
         lambda path: FakeMessage(sender="Peter Dodok <peter@example.com>", date=datetime(2026, 8, 25), subject="Hi"),
     )
 
-    real_move = email_extract.shutil.move
+    real_rename = Path.rename
 
-    def flaky_move(source, target):
-        if source.endswith("a.msg"):
-            raise OSError("name too long")
-        return real_move(source, target)
+    def flaky_rename(self, target):
+        if self.name == "a.msg":
+            raise PermissionError("in use")
+        return real_rename(self, target)
 
-    monkeypatch.setattr(email_extract.shutil, "move", flaky_move)
+    monkeypatch.setattr(Path, "rename", flaky_rename)
 
     email_extract.main([])
 
     assert (drop_dir / "a.msg").exists()  # left for the next run
     assert not (drop_dir / "b.msg").exists()  # the queue still went on
     assert "Could not move a.msg" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="only Windows refuses to rename an open file")
+def test_an_email_open_in_another_program_is_not_copied(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(email_extract.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(email_extract, "load_config_value", lambda *args, **kwargs: "emails-to-process")
+    drop_dir = tmp_path / ".boring-stuff" / "emails-to-process"
+    drop_dir.mkdir(parents=True)
+    (drop_dir / "a.msg").write_bytes(b"fake msg bytes")
+    monkeypatch.setattr(
+        email_extract.extract_msg,
+        "Message",
+        lambda path: FakeMessage(sender="Peter Dodok <peter@example.com>", date=datetime(2026, 8, 25), subject="Hi"),
+    )
+
+    with open(drop_dir / "a.msg", "rb"):
+        email_extract.main([])
+        email_extract.main([])
+
+    assert (drop_dir / "a.msg").exists()
+    assert list((drop_dir / "processed").iterdir()) == []
+    assert "Could not move a.msg" in capsys.readouterr().out
+
+
+def test_a_very_long_sender_name_does_not_stop_the_files_from_being_saved(tmp_path, monkeypatch):
+    msg = FakeMessage(
+        sender="y" * 300 + " <peter@example.com>",
+        date=datetime(2026, 8, 25),
+        attachments=[FakeAttachment("invoice.pdf", b"%PDF-1.4")],
+    )
+    monkeypatch.setattr(email_extract.extract_msg, "Message", lambda path: msg)
+
+    saved, *_ = email_extract.process_message_file(tmp_path / "email.msg", tmp_path)
+
+    assert [path.name for path in saved] == [f"2026-08-25 {'y' * email_extract.MAX_SENDER_LENGTH}.pdf"]
