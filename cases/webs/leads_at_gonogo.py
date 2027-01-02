@@ -25,7 +25,7 @@ import requests
 from cases.vocab import translator
 from cases.vocab.vocabulary import saved_value
 from cases.webs.leads_at_ai import CapReached
-from cases.webs.leads_at_national import public_get
+from cases.webs.leads_at_national import checked_get, public_get
 from core.configuration.user_conf import config_directory
 
 DOCS_NAME = "leadsAT-docs"
@@ -180,7 +180,7 @@ def fetch(url, get):
             close()
 
 
-def documents(tender, get=requests.get):
+def documents(tender, get=checked_get):
     """[(file name, bytes, text)] of the tender's public documents."""
     found = []
     if tender.source == "TED":
@@ -240,7 +240,7 @@ def parse_reply(reply):
     return result
 
 
-def assess(tenders, model, ask, get=requests.get, log=print):
+def assess(tenders, model, ask, get=checked_get, log=print):
     """Give each tender a .gonogo (template dict with verdict and reason)
     from its public documents; one Claude call per tender, results kept in
     its docs folder. Returns how many were assessed now (not from earlier)."""

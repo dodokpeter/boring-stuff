@@ -142,6 +142,14 @@ def check_on_off(value):
         raise ValueError(f"'{value}' must be on or off.")
 
 
+PDF_LINKS = ("ask", "on", "off")
+
+
+def check_pdf_links(value):
+    if str(value).strip().lower() not in PDF_LINKS:
+        raise ValueError(f"'{value}' must be ask, on or off.")
+
+
 LEADS_SOURCES = ("ted", "national")
 WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
@@ -439,6 +447,17 @@ SETTINGS = (
         "Folder inside ~/.boring-stuff where .msg files wait to be processed.",
         ("email-extract",),
         check_folder_name,
+    ),
+    Setting(
+        "outlook.pdfLinks",
+        CHOICE_OR_TEXT,
+        "ask",
+        "PDF links in e-mails",
+        "ask: email-extract shows the links to PDFs in an e-mail and asks before downloading them; on: it "
+        "downloads them without asking; off: never. Opening a link can tell the sender when you did.",
+        ("email-extract",),
+        check_pdf_links,
+        choices=PDF_LINKS,
     ),
     Setting(
         "batch.scheduleTime",

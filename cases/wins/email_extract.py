@@ -16,7 +16,8 @@
 #   - a PDF attachment is saved into the output folder
 #   - image attachments are saved into the output folder, and also combined
 #     into one PDF
-#   - a link to a .pdf in the email body is downloaded into the output folder
+#   - a link to a .pdf in the email body is downloaded into the output folder,
+#     but only after asking, unless the setting outlook.pdfLinks says otherwise
 # Every output file is named "<yyyy-mm-dd> <sender name>[.ext]". Before
 # writing, each piece of content is hash-checked against what's already in
 # the output folder (same sender/date) so dropping the same email more than
@@ -28,6 +29,7 @@
 # saved automatically on first run if missing:
 #   outlook:
 #     dropFolderName: emails-to-process
+# and, never prompted for: outlook.pdfLinks (ask, on or off; default ask).
 
 import argparse
 import hashlib
@@ -45,13 +47,15 @@ import requests
 from PIL import Image, ImageOps
 
 from cases.webs.leads_at_national import public_get
-from core.configuration.settings import check_folder_name, setting
-from core.configuration.user_conf import MissingConfigError, load_config_value
+from core.configuration.settings import check_folder_name, read, setting
+from core.configuration.user_conf import MissingConfigError, load_config, load_config_value
+from core.console.inputs import confirm
 from core.files import unique_path
 from core.policy import ensure_allowed
 from core.stats import record_usage
 
 DROP_FOLDER = setting("outlook.dropFolderName")
+PDF_LINKS = setting("outlook.pdfLinks")
 DEFAULT_DROP_FOLDER_NAME = DROP_FOLDER.default
 OUTPUT_FOLDER_NAME = "output"
 PROCESSED_SUBFOLDER_NAME = "processed"
@@ -66,7 +70,8 @@ MAX_PDF_PATH = 254
 MIN_ATTACHMENT_NAME = 20
 
 INVALID_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
-PDF_LINK_PATTERN = re.compile(r'https?://\S+?\.pdf(?=[\s"\'<>)]|$)', re.IGNORECASE)
+# The length is limited so that the search stays fast for any body.
+PDF_LINK_PATTERN = re.compile(r'https?://\S{1,2048}?\.pdf(?=[\s"\'<>)]|$)', re.IGNORECASE)
 # A processed name carries the whole subject; cap it well under the
 # 255-character component limit so a long subject can't block the queue. In
 # a folder with a long path it gets shorter still (processed_name_length).
@@ -79,6 +84,10 @@ MAX_SENDER_LENGTH = 100
 # (via public_get) must not lead to this PC or the local network.
 MAX_PDF_DOWNLOAD_BYTES = 50 * 1024 * 1024
 PDF_DOWNLOAD_DEADLINE_SECONDS = 60
+# The same for all links of one email together.
+MAX_PDF_LINKS = 10
+EMAIL_DOWNLOAD_SECONDS = 120
+LISTED_LINKS = 10
 
 
 validate_drop_folder_name = check_folder_name  # see core/configuration/settings.py
@@ -242,7 +251,7 @@ def save_images_and_build_pdf(image_attachments, output_dir, base_name):
 def fetch_pdf(url, stop):
     """The PDF at `url`, read in parts so its size can be limited. Ends early
     once `stop` is set."""
-    response = public_get(url, get=requests.get, timeout=30, stream=True)
+    response = public_get(url, timeout=30, stream=True)
     try:
         response.raise_for_status()
         chunks = []
@@ -264,11 +273,12 @@ def fetch_pdf(url, stop):
     return data
 
 
-def download_pdf_link(url, output_dir, base_name):
+def download_pdf_link(url, output_dir, base_name, seconds=None):
     """Download a .pdf link from an email body. The link is
     sender-controlled, so: only public addresses (public_get checks the
     host and every redirect), streamed with a size cap and an overall
-    deadline, and the body must start with %PDF- before it is saved as one.
+    deadline (`seconds`, by default PDF_DOWNLOAD_DEADLINE_SECONDS), and the
+    body must start with %PDF- before it is saved as one.
     Raises requests.RequestException, which process_message_file() already
     reports and moves on from.
 
@@ -287,7 +297,7 @@ def download_pdf_link(url, output_dir, base_name):
 
     thread = threading.Thread(target=work, daemon=True)
     thread.start()
-    thread.join(PDF_DOWNLOAD_DEADLINE_SECONDS)
+    thread.join(PDF_DOWNLOAD_DEADLINE_SECONDS if seconds is None else seconds)
     if thread.is_alive():
         stop.set()
         raise requests.exceptions.RequestException(f"download of {url} took too long")
@@ -303,8 +313,78 @@ def report_save(path, is_new):
         print(f"  Duplicate, already saved as: {path.name}")
 
 
-def process_message_file(msg_path, output_dir):
+def without_invisible_characters(text):
+    """`text` without control and other invisible characters: they can change
+    what a terminal shows, or fake a file extension (a right-to-left
+    override)."""
+    return "".join(c for c in text if not unicodedata.category(c).startswith("C"))
+
+
+def print_links(links):
+    for url in links[:LISTED_LINKS]:
+        print(f"    {without_invisible_characters(url)}")
+    if len(links) > LISTED_LINKS:
+        print(f"    ... and {len(links) - LISTED_LINKS} more")
+
+
+def may_download(links, pdf_links):
+    """Whether to download the links of one email, by the setting
+    outlook.pdfLinks. Nothing here may touch the network: even looking up a
+    host can tell the sender that the email was opened."""
+    if pdf_links == "on":
+        return True
+    reason = None
+    if pdf_links == "off":
+        reason = "outlook.pdfLinks is off"
+    elif sys.stdin is None or not sys.stdin.isatty():
+        reason = "there is no console to ask in"
+    if reason:
+        print(f"  Links to PDFs, not downloaded ({reason}):")
+        print_links(links)
+        return False
+    print("  Links to PDFs in this email:")
+    print_links(links)
+    print("  Opening them can tell the sender when, and from which IP address, you did.")
+    which = f"the first {MAX_PDF_LINKS}" if len(links) > MAX_PDF_LINKS else "them"
+    if confirm(f"  Download {which}?"):
+        return True
+    print("  Not downloaded.")
+    return False
+
+
+def download_pdf_links(links, output_dir, base_name, pdf_links):
+    """Download the links of one email, if the user wants that: at most
+    MAX_PDF_LINKS, in EMAIL_DOWNLOAD_SECONDS together. Skipped ones are
+    listed. Returns the newly created paths."""
+    if not links or not may_download(links, pdf_links):
+        return []
+    saved = []
+    chosen, too_many = links[:MAX_PDF_LINKS], links[MAX_PDF_LINKS:]
+    end = time.monotonic() + EMAIL_DOWNLOAD_SECONDS
+    for number, url in enumerate(chosen):
+        left = end - time.monotonic()
+        if left <= 0:
+            late = chosen[number:]
+            print(f"  Skipped {len(late)} - the {EMAIL_DOWNLOAD_SECONDS} seconds for one email are over:")
+            print_links(late)
+            break
+        try:
+            path, is_new = download_pdf_link(url, output_dir, base_name, min(PDF_DOWNLOAD_DEADLINE_SECONDS, left))
+        except requests.exceptions.RequestException as e:
+            print(without_invisible_characters(f"  Could not download {url}: {e}"))
+            continue
+        report_save(path, is_new)
+        if is_new:
+            saved.append(path)
+    if too_many:
+        print(f"  Skipped {len(too_many)} - at most {MAX_PDF_LINKS} links are downloaded per email:")
+        print_links(too_many)
+    return saved
+
+
+def process_message_file(msg_path, output_dir, pdf_links="ask"):
     """Extract PDFs/images/linked PDFs from one .msg file into output_dir.
+    `pdf_links` is the setting outlook.pdfLinks.
     Returns (saved, sender_name, sent_date_str, subject) - `saved` is the
     list of newly-created paths (empty if there was nothing new to do;
     duplicates of existing output are reported but not included)."""
@@ -333,15 +413,7 @@ def process_message_file(msg_path, output_dir):
             if pdf_result[1]:
                 saved.append(pdf_result[0])
 
-        for url in find_pdf_links(gather_searchable_text(msg)):
-            try:
-                path, is_new = download_pdf_link(url, output_dir, base_name)
-                report_save(path, is_new)
-                if is_new:
-                    saved.append(path)
-            except requests.exceptions.RequestException as e:
-                print(f"  Could not download {url}: {e}")
-
+        saved += download_pdf_links(find_pdf_links(gather_searchable_text(msg)), output_dir, base_name, pdf_links)
         return saved, sender_name, sent_date_str, subject
     finally:
         msg.close()
@@ -356,7 +428,7 @@ def attachment_stem(attachment):
     invisible characters (a right-to-left override can fake an extension)
     are dropped."""
     name = re.split(r"[\\/]", attachment.getFilename() or "")[-1]
-    name = "".join(c for c in name if not unicodedata.category(c).startswith("C"))
+    name = without_invisible_characters(name)
     return sanitize_filename_part(name.rpartition(".")[0]).rstrip(". ") or "unnamed"
 
 
@@ -486,6 +558,18 @@ def extract_in_place(source):
     return not failed
 
 
+def pdf_links_setting():
+    """outlook.pdfLinks: ask, on or off. Anything else (edited by hand)
+    warns, and the command asks."""
+    value = read(load_config(None), PDF_LINKS.key)
+    try:
+        PDF_LINKS.validate(value)
+    except ValueError as error:
+        print(f"Warning: {PDF_LINKS.key}: {error} Using {PDF_LINKS.default}.")
+        return PDF_LINKS.default
+    return str(value).strip().lower()
+
+
 def main(argv=None):
     ensure_allowed("email-extract")
     record_usage("email-extract")
@@ -515,6 +599,7 @@ def main(argv=None):
             *DROP_FOLDER.path,
             validate=DROP_FOLDER.validate,
         )
+        pdf_links = pdf_links_setting()
     except MissingConfigError as e:
         print(e)
         sys.exit(1)
@@ -541,7 +626,7 @@ def main(argv=None):
     for msg_path in message_files:
         print(f"Processing: {msg_path.name}")
         try:
-            saved, sender_name, sent_date_str, subject = process_message_file(msg_path, output_dir)
+            saved, sender_name, sent_date_str, subject = process_message_file(msg_path, output_dir, pdf_links)
         except Exception as e:  # noqa: BLE001 - one bad .msg shouldn't stop the rest of the batch
             print(f"  Failed to process {msg_path.name}: {e}")
             continue

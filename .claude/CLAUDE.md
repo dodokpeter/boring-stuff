@@ -107,7 +107,8 @@ Text-to-text commands (`b64d`, `qr`, `json-pretty`) are also registered in
   `inside_batch()` (`core/batch_guard.py`) to accept less.
 - Addresses found in notices or web pages are fetched only with `public_get()`
   (`cases/webs/leads_at_national.py`), which refuses this PC and the local
-  network, also after a redirect.
+  network, also after a redirect. It also checks the address it connected to,
+  through `checked_get()`, so callers must not pass it plain `requests.get`.
 
 ### Claude calls
 

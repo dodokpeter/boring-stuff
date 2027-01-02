@@ -1318,9 +1318,17 @@ configured drop folder, then run this command to extract from each one:
 - a PDF attachment - saved into the output folder
 - image attachments - each saved into the output folder, and also combined
   into a single PDF
-- a link to a `.pdf` in the email body - downloaded into the output folder,
-  if it leads to a public address, really is a PDF, and takes at most 50 MB
-  and 60 seconds
+- a link to a `.pdf` in the email body - downloaded into the output folder
+  after you agree, if it leads to a public address, really is a PDF, and
+  takes at most 50 MB and 60 seconds
+
+Opening a link can tell the sender when, and from which IP address, you did.
+So for each e-mail with such links the command lists them and asks once;
+Enter means no, and without a console nothing is downloaded. The setting
+`outlook.pdfLinks` changes that: `ask` (the default), `on` (download without
+asking) or `off` (never). One e-mail gets at most 10 downloads and 120
+seconds for all of them; links that are skipped are listed, so you can open
+them yourself.
 
 Every output file is named `<yyyy-mm-dd> <sender name>[.ext]` (date = the
 email's sent date, sender = its display name); content already saved
@@ -1345,6 +1353,7 @@ saved automatically on first run if missing:
 
     outlook:
       dropFolderName: emails-to-process
+      pdfLinks: ask        (optional, never prompted for: ask, on or off)
 
 The drop folder (`~/.boring-stuff/<dropFolderName>`) and the output folder
 (`~/.boring-stuff/output`) are created automatically if they don't exist.

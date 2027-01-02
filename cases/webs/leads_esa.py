@@ -43,6 +43,7 @@ import requests
 from cases.vocab.vocabulary import saved_value
 from cases.webs import leads_at
 from cases.webs.leads_at import Country, Tender, cell
+from cases.webs.leads_at_national import checked_get
 from core.policy import ensure_allowed, is_allowed
 from core.stats import record_usage
 
@@ -124,7 +125,7 @@ def get_json(url, get, sleep, log):
     raise InterfaceError(f"esa-star could not be read ({problem})")
 
 
-def country_ids(codes, get=requests.get, sleep=time.sleep, log=print):
+def country_ids(codes, get=checked_get, sleep=time.sleep, log=print):
     """{esa-star country id: ISO code} for `codes`."""
     data = get_json(COUNTRIES_URL, get, sleep, log)
     if not isinstance(data, list) or not all(isinstance(c, dict) and "id" in c and "code" in c for c in data):
@@ -139,7 +140,7 @@ def country_ids(codes, get=requests.get, sleep=time.sleep, log=print):
 REQUIRED = ("tanumber", "id", "title", "closingDate")
 
 
-def fetch(kind, get=requests.get, sleep=time.sleep, log=print):
+def fetch(kind, get=checked_get, sleep=time.sleep, log=print):
     """Every issued item of `kind` (5 open competitions, 7 calls for proposals)."""
     items = []
     for _ in range(MAX_PAGES):
@@ -209,7 +210,7 @@ def score(item, words):
     return item
 
 
-def collect(now, get=requests.get, sleep=time.sleep, log=print):
+def collect(now, get=checked_get, sleep=time.sleep, log=print):
     """The open items for the configured countries, scored - not yet
     filtered by score or by what was drafted. Raises InterfaceError."""
     ids = country_ids(countries(), get=get, sleep=sleep, log=log)
@@ -316,7 +317,7 @@ def run(
     now=None,
     dry_run=False,
     summaries=True,
-    get=requests.get,
+    get=checked_get,
     sleep=time.sleep,
     draft=None,
     ask=None,

@@ -27,7 +27,7 @@ from datetime import date, timedelta
 
 import requests
 
-from cases.webs.leads_at_national import public_get
+from cases.webs.leads_at_national import checked_get, public_get
 from core.configuration.user_conf import config_directory, write_atomically
 
 SPARQL_URL = "https://data.slovensko.sk/api/sparql"
@@ -70,7 +70,7 @@ def issues_query(since):
     )
 
 
-def find_issues(since, get=requests.get):
+def find_issues(since, get=checked_get):
     """[(name "253/2026", download URL)] of the issues the catalogue published
     on or after `since`, oldest first. Raises requests.RequestException or
     ValueError when the catalogue can't be asked."""
@@ -332,7 +332,7 @@ def read_one(url, prefixes, get):
     return notices
 
 
-def collect(lookback, cpv, today=None, get=requests.get, log=print):
+def collect(lookback, cpv, today=None, get=checked_get, log=print):
     """The national-only calls for tenders (still open) and all results of the issues
     the catalogue published in the last `lookback` days. Never raises for an
     issue: a broken one is logged and skipped; raises (requests.RequestException,

@@ -13,6 +13,8 @@
 # Every address a notice or the catalogue gives is fetched only when its
 # host resolves to public addresses, and each redirect is checked the same
 # way before it is followed (public_get) - never this PC or the local network.
+# The address of the open connection is checked too, before anything is sent
+# (checked_get).
 
 import ipaddress
 import json
@@ -24,6 +26,7 @@ from datetime import date, timedelta
 from urllib.parse import urljoin, urlparse
 
 import requests
+import urllib3
 
 from cases.webs import leads_at_eforms
 from core.configuration.user_conf import config_directory, write_atomically
@@ -89,10 +92,62 @@ def is_public_url(url):
     return bool(addresses) and all(is_global(address) for address in addresses)
 
 
-def public_get(url, get=requests.get, **kwargs):
+def checked(sock):
+    """The open connection `sock`, if it leads to a public address."""
+    address = sock.getpeername()[0]
+    if not is_global(address):
+        sock.close()
+        raise NotPublic(f"not a public web address: {address}")
+    return sock
+
+
+# _new_conn is internal to urllib3: if an update renames it, the check stops
+# working without an error. The tests with a local server notice that.
+class PublicHTTPConnection(urllib3.connection.HTTPConnection):
+    def _new_conn(self):
+        return checked(super()._new_conn())
+
+
+class PublicHTTPSConnection(urllib3.connection.HTTPSConnection):
+    def _new_conn(self):
+        return checked(super()._new_conn())
+
+
+class PublicHTTPPool(urllib3.HTTPConnectionPool):
+    ConnectionCls = PublicHTTPConnection
+
+
+class PublicHTTPSPool(urllib3.HTTPSConnectionPool):
+    ConnectionCls = PublicHTTPSConnection
+
+
+class PublicAdapter(requests.adapters.HTTPAdapter):
+    """Checks the address of every connection before anything is sent. With a
+    proxy it can't: the proxy looks up the host and connects to it, and may
+    itself be in the local network. Proxy connections are left as they are."""
+
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        self.poolmanager.pool_classes_by_scheme = {"http": PublicHTTPPool, "https": PublicHTTPSPool}
+
+
+def checked_get(url, **kwargs):
+    """requests.get that connects only to public addresses. is_public_url()
+    looks a host up, and requests looks it up again to connect: the second
+    answer can be another one. A refusal is a requests.ConnectionError. The
+    session is new each time, as downloads run in several threads."""
+    with requests.Session() as session:
+        for scheme in ("http://", "https://"):
+            session.mount(scheme, PublicAdapter())
+        return session.get(url, **kwargs)
+
+
+def public_get(url, get=None, **kwargs):
     """get(url) that refuses a non-public address and follows at most
     REDIRECTS redirects itself, checking each one first. Raises NotPublic
-    (a requests.RequestException)."""
+    (a requests.RequestException). Leave `get` out, or pass checked_get on:
+    plain requests.get doesn't check the address it connects to."""
+    get = get or checked_get
     for _hop in range(REDIRECTS + 1):
         if not is_public_url(url):
             raise NotPublic(f"not a public web address: {url}")
@@ -107,7 +162,7 @@ def public_get(url, get=requests.get, **kwargs):
     raise NotPublic(f"more than {REDIRECTS} redirects")
 
 
-def discover_sources(get=requests.get, log=print):
+def discover_sources(get=checked_get, log=print):
     """[(name, URL)] of every Kerndatenquelle registered on data.gv.at."""
     sources, page = {}, 0
     while True:
@@ -187,7 +242,7 @@ def write_cache(cache, today):
     write_atomically(path, json.dumps(kept, ensure_ascii=False, separators=(",", ":")) + "\n")
 
 
-def collect(lookback, cpv, today=None, get=requests.get, log=print):
+def collect(lookback, cpv, today=None, get=checked_get, log=print):
     """The relevant national calls for tenders and results changed in the
     last `lookback` days. Never raises for a source: a broken one is
     logged and skipped; raises only when data.gv.at itself can't be searched."""

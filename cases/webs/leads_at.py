@@ -65,6 +65,7 @@ import requests
 
 from cases.vocab.vocabulary import saved_value
 from cases.webs import leads_at_awards
+from cases.webs.leads_at_national import checked_get
 from core.configuration.user_conf import config_directory, write_atomically
 from core.policy import ensure_allowed, is_allowed
 from core.stats import record_usage
@@ -702,7 +703,7 @@ def run(
     draft=None,
     ask=None,
     collect=None,
-    get=requests.get,
+    get=checked_get,
     log=print,
     country=AT,
 ):
